@@ -48,23 +48,27 @@ intermediate features, and the serialized model remain local and are recreated b
 
 ### Investigate a neighborhood
 
-1. Start at **Observed temperature** and choose **Aug 29, 2023**. Open the hottest-tract list
-   below the map, or switch to **Relative to city mean** to see how far each tract differs from
-   the mean of all tracts measured that day.
-2. Click a tract or use the details dropdown to choose **Census tract 5702.03**. Its observed
+1. Start at **Observed surface temperature** and choose **Aug 29, 2023**. Use the **Hotspots**
+   list beside the map, or switch to **Difference from city mean** to see how far each tract
+   differs from the mean of all tracts measured that day. **Fit to city** restores the initial extent.
+2. Click the map, choose a ranked tract, or use **Find tract** to select **Census tract 5702.03**. Its observed
    surface temperature was **48.2°C**, about **2.9°C above the citywide mean** and at the
    **95th percentile**. The environmental profile shows its vegetation signal (NDVI) at the
    **8th percentile**. The tract qualified for the hottest fifth on **3 of 3** observed dates.
-3. Use **Compare this tract** and choose **Census tract 5440.02** as Tract B. Compare observed
-   temperature, coverage, and environmental percentiles side by side against the same-date
-   citywide distribution.
-4. Switch to **Recurring hotspots** to map and rank the count of dates in the hottest fifth.
-   The tract table and observation history show how many dates were available. A missing
-   observation counts toward neither the hot-date total nor the available-date total.
-5. Scroll to **Environmental relationships** to see the measured tracts on the selected date.
-   For model outputs, choose **Predicted temperature** or **Prediction error**, or expand the
-   model estimates in the tract and comparison sections. The **About the model, data quality,
-   and limitations** section includes evaluation results and the date's CSV download.
+3. Use **Compare this tract** and choose **Census tract 5440.02** as Tract B. The map marks both
+   tracts, and the panel compares temperature, coverage, and environmental percentiles.
+   Expand **Citywide environmental reference** for the same-date city distribution.
+4. Switch to **Recurring hotspots** for hot-date counts across all three overpasses. The
+   **Hotspots** panel and **Observation history** show the available-date counts. Changing the
+   profile date retains the tract and comparison selections. Missing readings are shown
+   as unavailable and enter neither the hot-date total nor the available-date total.
+5. In **Tract**, open **Environmental relationships** to see measured tracts on the selected date.
+   **Data & methods** contains evaluation, coverage notes, and the date's CSV. Model layers are
+   labeled separately in **Layer**. Tract and comparison panels also retain model estimates.
+
+On a phone the map and active panel stack. Use **Go to tract panel** and **Back to map controls**
+to move between them. The [workspace implementation notes](docs/ux-review/IMPLEMENTATION.md)
+include browser screenshots and validation details.
 
 Each measured tract has equal weight in the same-date city mean and distributions. Percentiles
 use the midpoint of each tract's rank, averaging ties. The hottest fifth includes the top 20%
@@ -132,9 +136,8 @@ Verified on Linux / Python 3.12.3 using a clean tracked-file checkout and a new 
 - `make setup` and `pip check` succeed; no additional packages or services are required.
 - `make test lint`: 48 tests passed and lint passed. Application tests use the checked-in inputs.
 - The Streamlit server returns HTTP 200 for its health endpoint and application page.
-- Increment 1.3 was inspected in Chromium on desktop and at mobile width. The desktop run
-  exercised a map click, tract comparison, date switching with a missing observation, the
-  relationship chart, and CSV download.
+- The redesigned workspace was inspected in Chromium on desktop and at 390 px and 320 px
+  widths. See the [workspace implementation notes](docs/ux-review/IMPLEMENTATION.md).
 - Fresh `make data features train eval` reproduces 338 rows, 114 geometries, spatial folds,
   and numeric prediction-table values/pooled metrics within `1e-12` of the included run. Fresh
   Census archive and cropped Landsat asset checksums match the original source manifest.
@@ -177,9 +180,10 @@ The included outputs enter directly at the map stage; reproduction starts at pub
 5. [`streamlit_app.py`](app/streamlit_app.py) reads the outputs.
    [`environmental.py`](src/coolblocks/environmental.py) calculates same-date ranks, hot-tract
    counts, and hotter/cooler group means from the observed rows. The app and audit scripts
-   share these calculations. The map joins the results to tract boundaries, and the profile
-   and comparison use the same citywide reference. Predicted and observed maps share one fixed
-   temperature scale across dates. Prediction error uses a blue-to-red scale centered on zero.
+   share these calculations. The app keeps one Leaflet map mounted and updates the thematic
+   overlay and selection outlines separately. Tract and comparison panels use the same citywide
+   reference. Predicted and observed maps share a fixed temperature scale across dates.
+   Prediction error uses a cool-to-warm scale centered on zero.
 
 This keeps the original masking, spectral indices, model constructors, metrics, and spatial splitting.
 NLCD, demographic/SVI ingestion, weighted priority scoring, LightGBM, and intervention scenarios

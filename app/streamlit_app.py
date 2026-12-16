@@ -1,12 +1,14 @@
 """Investigate Long Beach surface heat using the bundled observations and model outputs."""
 
 import json
+from bisect import bisect_right
 from pathlib import Path
 
 import folium
 import geopandas as gpd
 import pandas as pd
 import streamlit as st
+from branca.element import MacroElement, Template
 from shapely.geometry import Point
 from streamlit_folium import st_folium
 
@@ -24,6 +26,7 @@ REQUIRED = [
     ROOT / "results/predictions.parquet",
     ROOT / "results/run_metadata.json",
 ]
+NO_DATA = "#a5afaa"
 PREDICTION = "oof_predicted_lst_celsius"
 ERROR = "prediction_error_celsius"
 CITY_DELTA = "above_city_mean_c"
@@ -31,11 +34,11 @@ HEAT_PERCENTILE = f"{TEMPERATURE}_percentile"
 HOT_DATES = "dates_in_hottest_fifth"
 OBSERVED_DATES = "dates_observed"
 VIEWS = {
-    "Observed temperature": TEMPERATURE,
-    "Relative to city mean": CITY_DELTA,
+    "Observed surface temperature": TEMPERATURE,
+    "Difference from city mean": CITY_DELTA,
     "Recurring hotspots": HOT_DATES,
-    "Predicted temperature": PREDICTION,
-    "Prediction error": ERROR,
+    "Model · Predicted surface temperature": PREDICTION,
+    "Model · Prediction error": ERROR,
 }
 INDEX_LABELS = {
     "ndvi": "Vegetation signal (NDVI)",
@@ -59,8 +62,10 @@ def load_outputs(stamps):
     return units, predictions, json.loads(REQUIRED[2].read_text())
 
 
-def build_map(units, mapped, predictions, field, date_count):
+def build_map(units):
+    """Keep the base map script stable so layer and panel updates retain the Leaflet view."""
     west, south, east, north = units.total_bounds
+    bounds = [[south, west], [north, east]]
     chart = folium.Map(
         location=[(south + north) / 2, (west + east) / 2],
         zoom_start=12,
@@ -75,90 +80,118 @@ def build_map(units, mapped, predictions, field, date_count):
         max_bounds_viscosity=1.0,
         tiles="OpenStreetMap",
     )
-    chart.fit_bounds([[south, west], [north, east]], padding=(12, 12), max_zoom=12)
+    chart.fit_bounds(bounds, padding=(14, 14), max_zoom=12)
     chart.get_root().header.add_child(folium.Element("""
     <style>
-        .legend.leaflet-control {
-            background: white;
-            color: #222;
-            padding: 8px 12px;
-            border-radius: 6px;
-            box-shadow: 0 1px 6px rgba(0, 0, 0, 0.3);
+        #map_div { background: #e7ece8; }
+        .leaflet-tile-pane { filter: grayscale(.78) saturate(.5) contrast(.86) brightness(1.08); }
+        .leaflet-tooltip { font: 13px system-ui; }
+        .cb-fit {
+            background: #fff; color: #28352c; border: 1px solid #b8c3bb;
+            border-radius: 4px; padding: 7px 9px; font: 600 13px system-ui;
         }
-        .legend.leaflet-control svg { display: block; }
-        .legend.leaflet-control svg text { font-size: 11px; }
-        .leaflet-tooltip { font-size: 12px; }
+        .cb-marker {
+            color: #202820; background: #fff; border: 1px solid #202820;
+            border-radius: 50%; text-align: center; font: 700 13px/19px system-ui;
+        }
+        @media (pointer: coarse) { .cb-fit { min-height: 44px; } }
     </style>
     """))
-    if field == HOT_DATES:
-        bins = [step - 0.5 for step in range(max(date_count + 2, 4))]
-        palette, legend = "YlGnBu", "Number of dates in the hottest fifth"
-    elif field in (CITY_DELTA, ERROR):
-        extent = max(float(predictions[field].abs().max()), 0.1)
-        bins = [-extent + 2 * extent * i / 7 for i in range(8)]
-        palette = "RdBu_r"
-        legend = (
-            "Observed minus citywide mean (°C)" if field == CITY_DELTA
-            else "Prediction error: predicted − observed (°C)"
-        )
-    else:
-        # Observed and predicted maps use the same temperature scale across dates.
-        low = min(predictions[TEMPERATURE].min(), predictions[PREDICTION].min())
-        high = max(predictions[TEMPERATURE].max(), predictions[PREDICTION].max(), low + 0.1)
-        bins = [low + (high - low) * i / 7 for i in range(8)]
-        palette, legend = "YlOrRd", "Land surface temperature (°C)"
-
-    # Format tooltips separately from the unrounded numbers used to color the map.
-    features = mapped[["unit_id", "name", "geometry"]].copy()
-    tooltip_fields = {
-        TEMPERATURE: ("Observed surface temperature (°C)", ".1f"),
-        CITY_DELTA: ("Relative to city mean (°C)", "+.1f"),
-        HEAT_PERCENTILE: ("Temperature percentile", ".0f"),
-        "valid_fraction": ("Valid pixel coverage", ".0%"),
-        HOT_DATES: ("Dates in hottest fifth", ".0f"),
-        OBSERVED_DATES: ("Available observations", ".0f"),
-        PREDICTION: ("Spatially held-out prediction (°C)", ".1f"),
-        ERROR: ("Prediction error (°C)", "+.1f"),
-    }
-    for name, (_, formatting) in tooltip_fields.items():
-        features[name] = mapped[name].map(
-            lambda value, spec=formatting: format(value, spec) if pd.notna(value) else "Unavailable"
-        )
-    features["heat_group"] = mapped["hottest_fifth"].map(
-        {True: "Hottest fifth on selected date", False: "Other measured tract"}
-    ).fillna("Unavailable on selected date")
-    layer = folium.Choropleth(
-        geo_data=features.to_json(),
-        data=mapped,
-        columns=["unit_id", field],
-        key_on="feature.properties.unit_id",
-        bins=bins,
-        fill_color=palette,
-        fill_opacity=0.85,
-        nan_fill_color="#8d969c",
-        nan_fill_opacity=0.42,
-        line_weight=0.6,
-        line_color="#555555",
-        legend_name=legend,
-        highlight=True,
-    ).add_to(chart)
-    if field == HOT_DATES:
-        layer.color_scale.tick_labels = list(range(date_count + 1))
-        visible_fields = (HOT_DATES, OBSERVED_DATES, TEMPERATURE)
-    elif field in (PREDICTION, ERROR):
-        visible_fields = (PREDICTION, TEMPERATURE, ERROR)
-    else:
-        visible_fields = (TEMPERATURE, CITY_DELTA, HEAT_PERCENTILE, "valid_fraction")
-    layer.color_scale.width = 270
-    layer.color_scale.max_labels = 5
-    folium.GeoJsonTooltip(
-        fields=["name", "heat_group", *visible_fields],
-        aliases=["Tract", "Heat group", *(tooltip_fields[name][0] for name in visible_fields)],
-        direction="bottom",
-        localize=True,
-        sticky=False,
-    ).add_to(layer.geojson)
+    reset = MacroElement()
+    reset.bounds = [[float(coord) for coord in corner] for corner in bounds]
+    reset._template = Template("""
+    {% macro script(this, kwargs) %}
+    const fitCity = L.control({position: "topright"});
+    fitCity.onAdd = function(map) {
+      const button = L.DomUtil.create("button", "cb-fit");
+      button.type = "button";
+      button.textContent = "Fit to city";
+      L.DomEvent.disableClickPropagation(button);
+      L.DomEvent.on(button, "click", () =>
+        map.fitBounds({{ this.bounds | tojson }}, {padding: [14, 14], maxZoom: 12}));
+      return button;
+    };
+    fitCity.addTo({{ this._parent.get_name() }});
+    {% endmacro %}
+    """)
+    reset.add_to(chart)
     return chart
+
+
+def map_scale(predictions, field, date_count):
+    if field == HOT_DATES:
+        colors = ["#ecf2e9", "#abd3bc", "#5c9f85", "#28664e"]
+        return (list(range(1, date_count + 1)), colors, [str(n) for n in range(date_count + 1)],
+                "Dates in hottest fifth")
+    if field in (CITY_DELTA, ERROR):
+        title = ("Difference from city mean (°C)" if field == CITY_DELTA
+                 else "Prediction minus observation (°C)")
+        extent = max(float(predictions[field].abs().max()), 0.1)
+        cuts = [extent * part for part in (-0.6, -0.2, 0.2, 0.6)]
+        colors = ["#37748a", "#9fc4ca", "#f1eee2", "#e9a167", "#a63f2c"]
+        labels = [f"<{cuts[0]:+.1f}", f"{cuts[0]:+.1f}–<{cuts[1]:+.1f}",
+                  f"{cuts[1]:+.1f}–<{cuts[2]:+.1f}", f"{cuts[2]:+.1f}–<{cuts[3]:+.1f}",
+                  f"≥{cuts[3]:+.1f}"]
+        return cuts, colors, labels, title
+    title = ("Observed surface temperature (°C)" if field == TEMPERATURE
+             else "Spatially held-out surface temperature (°C)")
+    return ([38, 42, 46, 49], ["#ffebc7", "#f9cd8e", "#efa25d", "#cf6638", "#9e3828"],
+            ["<38", "38–<42", "42–<46", "46–<49", "≥49"], title)
+
+
+def thematic_layer(mapped, field, scale, selected, pair):
+    cuts, colors, _, _ = scale
+    features = mapped[["unit_id", "name", "geometry"]].copy()
+    features["fill"] = mapped[field].map(
+        lambda value: colors[bisect_right(cuts, value)] if pd.notna(value) else NO_DATA
+    )
+    features["outline"] = features.unit_id.map(
+        {unit: label for label, unit in pair.items()} if pair else {selected: "selected"}
+    ).fillna("")
+    if field == HOT_DATES:
+        features["value"] = [
+            f"{hot:.0f} of {available:.0f} dates" if pd.notna(hot) else "No observations"
+            for hot, available in zip(mapped[HOT_DATES], mapped[OBSERVED_DATES], strict=True)
+        ]
+    else:
+        features["value"] = mapped[field].map(
+            lambda value: f"{value:.1f} °C" if pd.notna(value) else "No qualifying observation"
+        )
+    group = folium.FeatureGroup(name="Tracts")
+    folium.GeoJson(
+        features.to_json(),
+        style_function=lambda feature: {
+            "fillColor": feature["properties"]["fill"],
+            "fillOpacity": 0.87,
+            "color": "#202820" if feature["properties"]["outline"] else "#76685b",
+            "weight": 3 if feature["properties"]["outline"] else 0.65,
+            "dashArray": "6 3" if feature["properties"]["outline"] == "B" else None,
+        },
+        highlight_function=lambda _: {"weight": 2, "color": "#202820"},
+        tooltip=folium.GeoJsonTooltip(
+            fields=["name", "value"], aliases=["Tract", "Layer value"],
+            sticky=False, direction="bottom",
+        ),
+    ).add_to(group)
+    for label, unit in pair.items():
+        if unit:
+            point = mapped.loc[mapped.unit_id == unit, "geometry"].iloc[0].representative_point()
+            folium.Marker(
+                [point.y, point.x], interactive=False, keyboard=False,
+                icon=folium.DivIcon(html=label, class_name="cb-marker",
+                                    icon_size=(21, 21), icon_anchor=(10, 10)),
+            ).add_to(group)
+    return group
+
+
+def show_legend(scale, context):
+    _, colors, labels, title = scale
+    swatches = "".join(
+        f'<span><i aria-hidden="true" style="background:{color}"></i>{label}</span>'
+        for color, label in zip([*colors[:len(labels)], NO_DATA], [*labels, "No data"], strict=True)
+    )
+    st.html(f'<div class="cb-legend"><strong>{title}</strong><div>{swatches}</div>'
+            f'<p>{context}</p></div>')
 
 
 def environmental_table(sample, city):
@@ -167,6 +200,7 @@ def environmental_table(sample, city):
     for label, tract in sample.iterrows():
         table[label] = [
             f"{tract[index]:.3f} · percentile {tract[f'{index}_percentile']:.0f}"
+            if pd.notna(tract[index]) else "Unavailable"
             for index in INDICES
         ]
     middle = city[list(INDICES)].quantile([0.25, 0.50, 0.75])
@@ -218,18 +252,302 @@ def relationship_chart(city, index, selected):
     )
 
 
+def show_relationships(city, predictions, day, dates, selected):
+    st.caption("Each dot is one measured tract on the selected date.")
+    index = st.selectbox("Environmental indicator", INDICES, format_func=INDEX_LABELS.get,
+                         key="environment_index")
+    relationship_chart(city, index, selected)
+    summary = heat_quartile_summary(predictions)
+    groups = summary.loc[summary.date == day].set_index("group")
+    if groups.at["hottest", "n"]:
+        st.write(
+            f"The hottest quarter averaged **{groups.at['hottest', index]:.3f}** on "
+            f"{index.upper()} and the coolest averaged **{groups.at['coolest', index]:.3f}** "
+            f"({groups.at['hottest', 'n']} tracts per group)."
+        )
+    contrasts = summary.loc[summary.group == "hottest_minus_coolest"]
+    if contrasts.ndvi.lt(0).all() and contrasts.ndbi.gt(0).all():
+        st.caption(f"Across {len(dates)} overpasses, the hottest quarter had lower NDVI and "
+                   "higher NDBI than the coolest quarter. The strength varied by date.")
+    if index == "ndwi":
+        st.caption("In the audit, tracts with a higher NDWI usually had lower NDVI. "
+                   "The chart cannot isolate a separate water-related effect.")
+    st.caption("Observed associations alone cannot establish why a tract is hotter.")
+    st.caption(INDEX_GUIDE)
+
+
+def show_methods(metadata, rows, dates, day):
+    st.subheader("Data & methods")
+    st.write("Landsat measures the temperature of land surfaces at the time of an overpass. "
+             "Air temperature and personal exposure require separate measurements.")
+    st.caption("Observations · " + " · ".join(pd.Timestamp(d).strftime("%b %d, %Y") for d in dates))
+    st.write(
+        "Each observation needs at least 30 valid pixels and 50% valid coverage. City references "
+        "use equal weights across measured tracts on the selected date. Missing readings enter "
+        "neither the hot-date count nor the available observation count."
+    )
+    st.download_button(
+        "Download this date's data (CSV)",
+        rows[["unit_id", "date", PREDICTION, TEMPERATURE, ERROR, CITY_DELTA, HEAT_PERCENTILE,
+              "hottest_fifth", "valid_fraction", *INDICES,
+              *(f"{index}_percentile" for index in INDICES)]]
+        .rename(columns={PREDICTION: "spatially_held_out_predicted_lst_celsius"})
+        .to_csv(index=False),
+        file_name=f"coolblocks_{day}.csv",
+        mime="text/csv",
+    )
+    with st.expander("Model diagnostics and evaluation"):
+        st.button("Show prediction layer", on_click=set_layer, args=("Model · Predicted surface temperature",))
+        st.button("Show prediction error layer", on_click=set_layer, args=("Model · Prediction error",))
+        model = metadata["selected_model"].replace("_", " ").title()
+        st.write(f"**{model}** estimates same-date surface temperature from the three indices. "
+                 "Each displayed prediction comes from a model trained without that tract or "
+                 "any of its dates. Model selection used mean fold MAE.")
+        st.dataframe(
+            pd.DataFrame(metadata["pooled_oof_metrics"]).T.rename(
+                columns={"mae": "MAE (°C)", "rmse": "RMSE (°C)", "r2": "R²"}
+            ).round(3)
+        )
+        st.caption("MAE is the average absolute error. RMSE weights larger errors more. "
+                   "R² describes explained variation. Map error is predicted minus observed.")
+        st.write(
+            "The environmental audit found a small temperature-estimation gain from the indices. "
+            "The model-based shortlist did not improve on a low-NDVI ranking in the budget test. "
+            "Heat percentiles and recurrence come directly from observations."
+        )
+    with st.expander("Sources and limitations"):
+        st.write(
+            "USGS Landsat surface temperature and Census tract boundaries clipped to Long Beach "
+            "come from the bundled study outputs. Shorelines and masked pixels can affect tract "
+            "averages. Thermal measurements have roughly 100 m native resolution, resampled to a "
+            "30 m grid. Three overpasses are too few to establish long-term heat patterns."
+        )
+        st.write(
+            "Nearby tracts can be split between training and test folds. Published accuracy "
+            "uses the same dates and folds used for model selection. Held-out-date checks "
+            "showed weaker accuracy. Intervention cooling, exposure, and equity conclusions "
+            "require additional evidence."
+        )
+        audit_url = "https://github.com/okfrisbee/coolblocks/blob/analysis/environmental-audit"
+        st.markdown(f"[Data sheet]({audit_url}/docs/data_sheet.md) · "
+                    f"[Relationship audit]({audit_url}/analysis/environmental_audit/RELATIONSHIPS.md)")
+
+
+def format_measure(value, fmt, suffix=""):
+    return format(value, fmt) + suffix if pd.notna(value) else "Unavailable"
+
+
+def set_layer(view):
+    st.session_state.map_view = view
+
+
+def open_panel(panel):
+    st.session_state.active_panel = panel
+    st.session_state.show_methods = False
+
+
+def choose_tract(unit, recenter=False, focus=False):
+    st.session_state.active_tract = unit
+    st.session_state.find_tract = unit
+    if unit and st.session_state.active_panel == "Compare" and not st.session_state.show_methods:
+        if not st.session_state.get("tract_a"):
+            st.session_state.tract_a = unit
+        elif unit != st.session_state.tract_a:
+            st.session_state.tract_b = unit
+    else:
+        open_panel("Tract" if unit else "Hotspots")
+    if unit and recenter:
+        ensure_visible(unit)
+    if focus:
+        st.session_state.focus_panel = True
+
+
+def ensure_visible(unit):
+    bounds = st.session_state.get("heat_map", {}).get("bounds") or {}
+    lower, upper = bounds.get("_southWest", {}), bounds.get("_northEast", {})
+    if lower.get("lat") is None or upper.get("lat") is None:
+        return
+    point = by_id.at[unit, "geometry"].representative_point()
+    if not (lower["lat"] <= point.y <= upper["lat"] and lower["lng"] <= point.x <= upper["lng"]):
+        st.session_state.map_center = (point.y, point.x)
+
+
+def map_clicked():
+    event = st.session_state.get("heat_map", {})
+    click = event.get("last_object_clicked")
+    click_count = event.get("last_object_clicked_count")
+    if click and click_count != st.session_state.get("last_map_click"):
+        st.session_state.last_map_click = click_count
+        matches = mapped.loc[mapped.geometry.covers(Point(click["lng"], click["lat"]))]
+        if not matches.empty:
+            choose_tract(matches.iloc[0].unit_id)
+
+
 def choose_comparison(unit):
-    st.session_state["comparison_a"] = unit
+    st.session_state.tract_a = unit
+    if st.session_state.get("tract_b") == unit:
+        st.session_state.tract_b = None
+    open_panel("Compare")
+    st.session_state.focus_panel = True
+
+
+def update_pair(slot):
+    unit = st.session_state[f"comparison_{slot}"]
+    st.session_state[f"tract_{slot}"] = unit
+    if unit:
+        ensure_visible(unit)
+
+
+def show_hotspots(ranking, recurring, date_count):
+    st.subheader("Recurring hotspots" if recurring else "Hottest measured tracts")
+    if recurring:
+        st.caption(f"{date_count} overpasses · Hot dates / available dates")
+    else:
+        st.caption(f"{len(ranking)} tracts in the hottest fifth")
+    def show_rows(items, key):
+        with st.container(key=key, gap=None):
+            for tract in items.itertuples():
+                value = (f"{tract.dates_in_hottest_fifth:.0f} / {tract.dates_observed:.0f}"
+                         if recurring else f"{tract.observed_lst_celsius:.1f} °C")
+                st.button(
+                    f"{tract.name} · {value}", key=f"rank_{tract.unit_id}", width="stretch",
+                    type="tertiary", on_click=choose_tract, args=(tract.unit_id, True, True),
+                )
+    show_rows(ranking.head(6), "hotspot-list")
+    if len(ranking) > 6:
+        with st.expander(f"More tracts ({len(ranking) - 6})"), st.container(height=320, border=False):
+            show_rows(ranking.iloc[6:], "hotspot-more")
+    if recurring:
+        st.caption("Ranked by dates in the hottest fifth, then by available dates. "
+                   "These snapshots cover too little time to establish long-term heat patterns.")
+    else:
+        st.caption("The hottest fifth is the highest-temperature 20% of measured tracts, rounded down.")
+
+
+def show_tract(tract, selected, rows, predictions, dates, day, date_text):
+    if tract is None:
+        st.subheader("Select a tract")
+        st.caption("Use the map, the hotspot list, or Find tract.")
+        return
+    st.subheader(tract["name"])
+    st.caption(f"GEOID {selected} · {date_text}")
+    st.caption(
+        f"Hottest fifth on **{int(tract[HOT_DATES])} of {int(tract[OBSERVED_DATES])}** available dates."
+        if pd.notna(tract[OBSERVED_DATES]) else "No qualifying observations across available dates."
+    )
+    if pd.isna(tract[TEMPERATURE]):
+        st.info("No qualifying observation on this date. Choose an available date for the daily profile.")
+    else:
+        st.metric("Observed surface temperature", f"{tract[TEMPERATURE]:.1f} °C")
+        st.write(f"**{tract[CITY_DELTA]:+.1f} °C** vs city mean · "
+                 f"Temperature percentile **{tract[HEAT_PERCENTILE]:.0f}**")
+        st.caption(f"{tract.valid_fraction:.1%} valid pixel coverage")
+    st.button("Compare this tract", key="compare_selected", on_click=choose_comparison, args=(selected,))
+    if pd.notna(tract[TEMPERATURE]):
+        st.markdown("**Environmental profile**")
+        for index in ("ndvi", "ndbi"):
+            st.write(f"{INDEX_LABELS[index]} · **{tract[index]:.3f}** · "
+                     f"Percentile {tract[f'{index}_percentile']:.0f}")
+        with st.expander("City reference and water-related signal"):
+            st.table(environmental_table(tract.to_frame(tract["name"]).T, rows))
+            st.caption(INDEX_GUIDE)
+        with st.expander("Model estimate for this tract"):
+            st.write(f"Spatially held-out estimate **{tract[PREDICTION]:.1f} °C**")
+            st.caption(f"Prediction minus observation {tract[ERROR]:+.1f} °C")
+    history = predictions.loc[predictions.unit_id == selected].set_index("date").reindex(dates)
+    with st.expander("Observation history"):
+        st.dataframe(pd.DataFrame({
+            "Date": dates,
+            "Observed (°C)": history[TEMPERATURE].round(1).to_numpy(),
+            "Hottest fifth": history.hottest_fifth.map({True: "Yes", False: "No"})
+            .fillna("No qualifying observation").to_numpy(),
+        }), hide_index=True)
+
+
+def show_comparison(by_id, pair, names, rows, date_text):
+    st.subheader("Compare tracts")
+    st.caption(f"{date_text} · {len(rows)} measured tracts in the city reference")
+    for label, unit in pair.items():
+        slot = label.lower()
+        st.session_state[f"comparison_{slot}"] = unit
+        other = pair["B" if label == "A" else "A"]
+        st.selectbox(f"Tract {label}", [key for key in names if key != other], index=None,
+                     placeholder="Choose a Census tract", format_func=names.get,
+                     key=f"comparison_{slot}", on_change=update_pair, args=(slot,))
+    if not all(pair.values()):
+        st.caption("Choose two tracts using the pickers or click the map to fill a comparison slot.")
+        return
+    observations = by_id.loc[list(pair.values())].set_axis(["A", "B"])
+    a, b = observations.loc["A"], observations.loc["B"]
+    if pd.notna(a[TEMPERATURE]) and pd.notna(b[TEMPERATURE]):
+        difference = a[TEMPERATURE] - b[TEMPERATURE]
+        st.write("Both tracts measured about the same surface temperature."
+                 if abs(difference) < 0.05 else
+                 f"**{abs(difference):.1f} °C {'warmer' if difference > 0 else 'cooler'}** in A than B.")
+    else:
+        st.info("At least one tract has no qualifying observation. Choose another date to compare them.")
+    metrics = {
+        "Surface temperature (°C)": (TEMPERATURE, ".1f", ""),
+        "Difference from city mean (°C)": (CITY_DELTA, "+.1f", ""),
+        "Temperature percentile": (HEAT_PERCENTILE, ".0f", ""),
+        "Valid pixel coverage": ("valid_fraction", ".1%", ""),
+        **{f"{index.upper()} percentile": (f"{index}_percentile", ".0f", "") for index in INDICES},
+    }
+    st.table(pd.DataFrame({
+        label: {name: format_measure(tract[column], fmt, suffix)
+                for name, (column, fmt, suffix) in metrics.items()}
+        for label, tract in observations.iterrows()
+    }))
+    with st.expander("Citywide environmental reference"):
+        st.table(environmental_table(observations, rows))
+        st.caption(INDEX_GUIDE)
+    with st.expander("Compare model estimates"):
+        st.table(pd.DataFrame({
+            label: {"Predicted surface temperature": format_measure(tract[PREDICTION], ".1f", " °C"),
+                    "Prediction error": format_measure(tract[ERROR], "+.1f", " °C")}
+            for label, tract in observations.iterrows()
+        }))
+        if pd.notna(a[PREDICTION]) and pd.notna(b[PREDICTION]):
+            st.caption(f"Spatially held-out estimate for A minus B {a[PREDICTION]-b[PREDICTION]:+.1f} °C. "
+                       "Error is predicted minus observed.")
 
 
 st.set_page_config(page_title="CoolBlocks · Long Beach", layout="wide")
-st.title("CoolBlocks")
-st.subheader("Investigate neighborhood surface heat in Long Beach")
-st.write("Find the hottest measured Census tracts, inspect their environmental signals, "
-         "and compare two tracts on the same date.")
-st.caption("Landsat measures surface temperature from an overpass. Air temperature and "
-           "personal heat exposure require other measurements.")
-
+st.html("""
+<style>
+  .block-container { padding-top: 3.85rem; padding-bottom: 1.2rem; max-width: 1600px; }
+  .st-key-workspace_header p { margin-bottom: 0; }
+  .cb-legend { color:#445448; font-size:.79rem; }
+  .cb-legend > div { display:flex; flex-wrap:wrap; gap:3px 11px; margin-top:3px; }
+  .cb-legend span { white-space:nowrap; }
+  .cb-legend i { display:inline-block; width:10px; height:10px; margin-right:4px; }
+  .cb-legend p { margin:6px 0 0; }
+  .cb-mobile { display:none; }
+  .st-key-context_panel [data-testid="stTable"] { overflow-x:auto; }
+  .st-key-context_panel [data-testid="stTable"] td { white-space:nowrap; }
+  .st-key-context_panel h2, .st-key-context_panel h3 { font-size:1.2rem; }
+  :is(.st-key-hotspot-list, .st-key-hotspot-more) button {
+    justify-content:flex-start; border-bottom:1px solid #d7ded5; border-radius:0;
+    text-align:left; min-height:38px;
+  }
+  :is(.st-key-hotspot-list, .st-key-hotspot-more) button [data-testid="stMarkdownContainer"] {
+    width:100%; text-align:left;
+  }
+  :is(.st-key-hotspot-list, .st-key-hotspot-more) button p { text-align:left; }
+  @media (pointer: coarse) {
+    :is(.st-key-hotspot-list, .st-key-hotspot-more) button { min-height:44px; }
+  }
+  @media (min-width: 900px) {
+    .st-key-context_panel {
+      max-height: 630px; overflow-y: auto; padding-right:8px; scrollbar-gutter:stable;
+    }
+  }
+  @media (max-width: 760px) {
+    .block-container { padding-top: 3rem; }
+    .cb-mobile { display:block; font-size:.86rem; }
+  }
+</style>
+""")
 if not all(path.exists() for path in REQUIRED):
     st.warning("The bundled demo files are missing. Restore them from Git, or regenerate them "
                "from the project root with `make data features train`.")
@@ -241,272 +559,88 @@ if not dates:
     st.info("No tracts passed the coverage checks.")
     st.stop()
 
-view_control, date_control = st.columns([3, 1])
-with view_control:
-    view = st.radio("Map view", list(VIEWS), horizontal=True, key="map_view")
+st.session_state.setdefault("active_panel", "Hotspots")
+st.session_state.setdefault("show_methods", False)
+names = units.sort_values("unit_id").set_index("unit_id").name.to_dict()
+with st.container(key="workspace_header", horizontal=True, horizontal_alignment="distribute",
+                  vertical_alignment="center"):
+    st.html('<p id="map-controls"><strong style="font-size:1.2rem">CoolBlocks</strong>'
+            ' <span style="color:#526158">· Long Beach, California</span></p>')
+    st.button("Back to workspace" if st.session_state.show_methods else "Data & methods",
+              key="methods_toggle", on_click=lambda: st.session_state.update(
+                  show_methods=not st.session_state.show_methods))
+
+layer_control, date_control, finder = st.columns([1.35, 1, 1.45], gap="medium")
+with layer_control:
+    view = st.selectbox("Layer", VIEWS, key="map_view")
 with date_control:
-    date = st.selectbox(
-        "Satellite observation date", dates, index=len(dates) - 1,
-        format_func=lambda value: pd.Timestamp(value).strftime("%b %d, %Y"),
-        key="observation_date",
-    )
-date_label = pd.Timestamp(date).strftime("%B %d, %Y")
+    day = st.selectbox("Observation date", dates, index=len(dates) - 1,
+                       format_func=lambda value: pd.Timestamp(value).strftime("%b %d, %Y"),
+                       key="observation_date")
+with finder:
+    st.session_state["find_tract"] = st.session_state.get("active_tract")
+    st.selectbox("Find tract", names, index=None, placeholder="Search Census tract or GEOID",
+                 format_func=lambda unit: f"{names[unit]} · {unit}", key="find_tract",
+                 on_change=lambda: choose_tract(st.session_state.find_tract, recenter=True))
+
+date_text = pd.Timestamp(day).strftime("%b %d, %Y")
 field = VIEWS[view]
-rows = predictions.loc[predictions.date == date]
-city_mean = rows[TEMPERATURE].mean()
-recurrence = hotspot_recurrence(predictions)
+rows = predictions.loc[predictions.date == day]
 mapped = units.merge(rows, on="unit_id", how="left", validate="one_to_one").merge(
-    recurrence, on="unit_id", how="left", validate="one_to_one"
+    hotspot_recurrence(predictions), on="unit_id", how="left", validate="one_to_one"
 ).sort_values("unit_id")
 by_id = mapped.set_index("unit_id")
-names = by_id.name.to_dict()
-date_options = mapped.loc[mapped[TEMPERATURE].notna(), "unit_id"].tolist()
-ranked_heat = mapped.loc[mapped.hottest_fifth.eq(True)].sort_values(
-    [TEMPERATURE, "unit_id"], ascending=[False, True]
-)
-ranked_recurrence = mapped.loc[mapped[OBSERVED_DATES].notna()].sort_values(
-    [HOT_DATES, OBSERVED_DATES, "unit_id"], ascending=[False, False, True]
-)
-options = ranked_recurrence.unit_id.tolist() if field == HOT_DATES else date_options
-for key, valid_options in [
-    ("selected_tract", options), ("comparison_a", date_options), ("comparison_b", date_options)
-]:
-    if st.session_state.get(key) not in valid_options:
-        st.session_state[key] = None
+active = st.session_state.get("active_tract")
+pair = {label: st.session_state.get(f"tract_{label.lower()}") for label in ("A", "B")}
+scale = map_scale(predictions, field, len(dates))
 
-st.subheader(view)
-if field == HOT_DATES:
-    st.caption(
-        f"Each tract is colored by its count in the hottest fifth across {len(dates)} satellite "
-        "dates. The available observation count can vary by tract. These snapshots can guide "
-        "follow-up, and cover too little time to establish a long-term heat pattern."
-    )
-else:
-    descriptions = {
-        TEMPERATURE: "Darker red shows higher observed surface temperature.",
-        CITY_DELTA: "Red shows temperatures above the same-date citywide mean. Blue shows below.",
-        PREDICTION: "Each estimate comes from the spatial fold that held out that tract.",
-        ERROR: "Error is predicted minus observed. Blue underestimates. Red overestimates.",
-    }
-    st.caption(descriptions[field])
-st.caption(f"{date_label} · {len(rows)} measured tracts · Citywide mean {city_mean:.1f} °C. "
-           "Gray means no qualifying data for the map view.")
-
-map_column, detail_column = st.columns([2.6, 1.15])
+st.html('<div class="cb-mobile"><a href="#map-context">Go to tract panel</a></div>')
+map_column, panel_column = st.columns([2.35, 1], gap="medium")
 with map_column:
-    interaction = st_folium(
-        build_map(units, mapped, predictions, field, len(dates)),
-        key=f"tract-map-{date}-{view}",
-        height=520,
-        use_container_width=True,
-        returned_objects=["last_object_clicked", "last_object_clicked_count"],
-    ) or {}
-    click = interaction.get("last_object_clicked")
-    if click:
-        click_key = (
-            date, view, interaction.get("last_object_clicked_count"), click["lng"], click["lat"]
-        )
-        if click_key != st.session_state.get("last_map_click"):
-            st.session_state["last_map_click"] = click_key
-            selectable = mapped.loc[mapped.unit_id.isin(options)]
-            hits = selectable.loc[selectable.geometry.covers(Point(click["lng"], click["lat"]))]
-            if not hits.empty:
-                st.session_state["selected_tract"] = hits.iloc[0].unit_id
-
-    if field == HOT_DATES:
-        with st.expander("Rank tracts by recurring heat", expanded=True):
-            ranking = ranked_recurrence[["name", HOT_DATES, OBSERVED_DATES]].rename(columns={
-                "name": "Census tract", HOT_DATES: "Dates in hottest fifth",
-                OBSERVED_DATES: "Available observations",
-            }).astype({"Dates in hottest fifth": "int", "Available observations": "int"})
-            st.dataframe(ranking, hide_index=True, height=240)
-            st.caption("Sorted by hot-date count, then available dates. You can sort any column "
-                       "or use the ranked tract dropdown to investigate.")
-    else:
-        with st.expander(f"Hottest tracts on {date_label} ({len(ranked_heat)})"):
-            ranking = ranked_heat[["name", TEMPERATURE, CITY_DELTA, HEAT_PERCENTILE]].rename(
-                columns={
-                    "name": "Census tract",
-                    TEMPERATURE: "Observed (°C)",
-                    CITY_DELTA: "Relative to city mean (°C)",
-                    HEAT_PERCENTILE: "Temperature percentile",
-                },
-            ).round({"Observed (°C)": 1, "Relative to city mean (°C)": 1,
-                     "Temperature percentile": 0})
-            st.dataframe(ranking, hide_index=True, height=240)
-            st.caption("The hottest fifth includes one in five measured tracts, rounded down.")
-
-with detail_column:
-    st.subheader("Tract details")
-    selected = st.selectbox(
-        "Click the map or choose a tract", options, index=None,
-        placeholder="Select a Census tract…", format_func=names.get, key="selected_tract",
+    context = (f"Recurrence spans {len(dates)} overpasses · Daily profiles use {date_text}."
+               if field == HOT_DATES else f"{date_text} · {len(rows)} measured tracts · "
+               f"City mean {rows[TEMPERATURE].mean():.1f} °C")
+    show_legend(scale, context)
+    st_folium(
+        build_map(units), key="heat_map", height=500, use_container_width=True,
+        feature_group_to_add=thematic_layer(
+            mapped, field, scale, active, pair if st.session_state.active_panel == "Compare" else {}
+        ),
+        center=st.session_state.pop("map_center", None),
+        returned_objects=["last_object_clicked", "last_object_clicked_count", "bounds"],
+        on_change=map_clicked,
     )
-    has_observation = selected in date_options
-    if selected is None:
-        st.write("Pick a tract to see its observed heat, data coverage, and recurring hot dates.")
-    else:
-        tract = by_id.loc[selected]
-        st.write(f"**{names[selected]}**")
-        st.caption(f"In the hottest fifth on **{int(tract[HOT_DATES])} of "
-                   f"{int(tract[OBSERVED_DATES])}** available dates.")
-        if has_observation:
-            st.caption(f"{date_label} · {tract.valid_fraction:.1%} valid pixel coverage")
-            st.metric("Observed surface temperature", f"{tract[TEMPERATURE]:.1f} °C")
-            delta_metric, percentile_metric = st.columns(2)
-            delta_metric.metric("Relative to citywide mean", f"{tract[CITY_DELTA]:+.1f} °C")
-            percentile_metric.metric("Temperature percentile", f"{tract[HEAT_PERCENTILE]:.0f}")
-            if tract.hottest_fifth:
-                st.markdown("**Hottest fifth on this date**")
-            st.button("Compare this tract", width="stretch", on_click=choose_comparison,
-                      args=(selected,), key="compare_selected")
-            with st.expander("Model estimate for this tract"):
-                st.metric("Predicted surface temperature", f"{tract[PREDICTION]:.1f} °C")
-                st.metric("Prediction error", f"{tract[ERROR]:+.1f} °C")
-                st.caption("Spatially held-out estimate. Error is predicted minus observed.")
+    st.caption("Satellite-observed surface temperature describes the ground and rooftops.")
+
+with panel_column:
+    st.html('<div class="cb-mobile"><a href="#map-controls">Back to map controls</a></div>')
+    with st.container(key="context_panel"):
+        st.html('<div id="map-context" tabindex="-1" aria-label="Tract context panel"></div>')
+        if st.session_state.pop("focus_panel", False):
+            st.html('<script>requestAnimationFrame(() => document.getElementById("map-context")'
+                    '?.focus());</script>', unsafe_allow_javascript=True)
+        if st.session_state.show_methods:
+            show_methods(metadata, rows, dates, day)
         else:
-            st.info(f"No qualifying observation for this tract on {date_label}. "
-                    "Choose an available date to see its environmental profile and compare it.")
-        history = predictions.loc[predictions.unit_id == selected].set_index("date")
-        with st.expander("Observation history"):
-            st.dataframe(pd.DataFrame({
-                "Date": dates,
-                "Observed (°C)": history[TEMPERATURE].reindex(dates).round(1).to_numpy(),
-                "Hottest fifth": history.hottest_fifth.map({True: "Yes", False: "No"})
-                .reindex(dates, fill_value="No qualifying observation").to_numpy(),
-            }), hide_index=True)
-
-if has_observation:
-    st.subheader("Environmental profile")
-    st.caption(f"{names[selected]} · {date_label}. Higher percentiles indicate higher values "
-               "relative to other tracts measured that day.")
-    st.table(environmental_table(by_id.loc[[selected]].rename(index=names), rows))
-    st.caption(INDEX_GUIDE)
-
-st.divider()
-st.subheader("Compare two tracts")
-st.caption(f"Compare observed conditions on {date_label}. The citywide reference includes "
-           f"the {len(rows)} measured tracts on that date.")
-first, second = st.columns(2)
-with first:
-    tract_a = st.selectbox("Tract A", date_options, index=None, placeholder="Choose first tract…",
-                           format_func=names.get, key="comparison_a")
-second_options = [unit for unit in date_options if unit != tract_a]
-if st.session_state.get("comparison_b") not in second_options:
-    st.session_state["comparison_b"] = None
-with second:
-    tract_b = st.selectbox(
-        "Tract B", second_options, index=None, placeholder="Choose second tract…",
-        format_func=names.get, key="comparison_b",
-    )
-if tract_a and tract_b:
-    a, b = by_id.loc[tract_a], by_id.loc[tract_b]
-    difference = a[TEMPERATURE] - b[TEMPERATURE]
-    if abs(difference) < 0.05:
-        st.write("Both tracts had approximately the same observed surface temperature.")
-    else:
-        st.write(f"**{names[tract_a]}** measured **{abs(difference):.1f} °C "
-                 f"{'warmer' if difference > 0 else 'cooler'}** than **{names[tract_b]}**.")
-    pair = by_id.loc[[tract_a, tract_b]].copy()
-    pair.index = [f"A · {names[tract_a]}", f"B · {names[tract_b]}"]
-    st.table(pd.DataFrame({
-        name: {
-            "Observed surface temperature": f"{tract[TEMPERATURE]:.1f} °C",
-            "Relative to citywide mean": f"{tract[CITY_DELTA]:+.1f} °C",
-            "Temperature percentile": f"{tract[HEAT_PERCENTILE]:.0f}",
-            "Valid pixel coverage": f"{tract.valid_fraction:.1%}",
-        }
-        for name, tract in pair.iterrows()
-    }))
-    st.table(environmental_table(pair, rows))
-    st.caption("The index values describe observed differences between the tracts. "
-               "Those differences alone cannot explain the temperature gap.")
-    if not has_observation:
-        st.caption(INDEX_GUIDE)
-    with st.expander("Compare model estimates"):
-        st.table(pd.DataFrame({
-            name: {
-                "Predicted surface temperature": f"{tract[PREDICTION]:.1f} °C",
-                "Prediction error": f"{tract[ERROR]:+.1f} °C",
-            }
-            for name, tract in pair.iterrows()
-        }))
-        predicted_difference = a[PREDICTION] - b[PREDICTION]
-        st.caption(
-            f"The spatially held-out estimate for A minus B is {predicted_difference:+.1f} °C. "
-            "Error is predicted minus observed."
-        )
-else:
-    st.caption("Select both tracts to compare them.")
-
-st.divider()
-st.subheader("Environmental relationships")
-st.caption(f"Observed satellite data · {date_label}. Each dot is a measured tract.")
-index = st.selectbox("Environmental indicator", INDICES, format_func=INDEX_LABELS.get,
-                     key="environment_index")
-relationship_chart(mapped.loc[mapped[TEMPERATURE].notna()], index, selected)
-summary = heat_quartile_summary(predictions)
-date_groups = summary.loc[summary.date == date].set_index("group")
-if date_groups.at["hottest", "n"]:
-    st.write(
-        f"On this date, the hottest quarter averaged **{date_groups.at['hottest', index]:.3f}** "
-        f"on {index.upper()}, and the coolest quarter averaged "
-        f"**{date_groups.at['coolest', index]:.3f}** "
-        f"({int(date_groups.at['hottest', 'n'])} tracts per group)."
-    )
-contrasts = summary.loc[summary.group == "hottest_minus_coolest"]
-if contrasts.ndvi.lt(0).all() and contrasts.ndbi.gt(0).all():
-    st.write(f"Across the {len(dates)} observation dates, the hottest quarter consistently "
-             "had a lower vegetation signal and a higher built-up signal than the coolest quarter. "
-             "The strength of these differences varied by date.")
-if not has_observation and not (tract_a and tract_b):
-    st.caption(INDEX_GUIDE)
-st.caption("Observed associations alone cannot establish why a tract is hotter.")
-if index == "ndwi":
-    st.caption("In the audit, tracts with a higher NDWI usually had a lower NDVI. "
-               "The chart cannot isolate a separate water-related effect.")
-
-with st.expander("About the model, data quality, and limitations"):
-    st.markdown("**Model evaluation**")
-    st.write(
-        f"Selected model: **{metadata['selected_model'].replace('_', ' ').title()}**. "
-        "The model estimates same-date surface temperature from the three indices. Each displayed "
-        "prediction was made by a model trained without that tract or any of its dates. The table "
-        "pools held-out predictions. Model selection used mean fold MAE."
-    )
-    st.dataframe(
-        pd.DataFrame(metadata["pooled_oof_metrics"]).T.rename(
-            columns={"mae": "MAE (°C)", "rmse": "RMSE (°C)", "r2": "R²"}
-        ).round(3)
-    )
-    st.caption("MAE is the average absolute error. RMSE weights larger errors more. "
-               "R² describes explained variation.")
-    st.write(
-        "The environmental audit found a small temperature-estimation gain from the indices. "
-        "Its model-based shortlists did not improve on a low-NDVI ranking in the example budget "
-        "test. The map's heat percentiles and recurrence counts come from the observations."
-    )
-    st.markdown("**Observation coverage**")
-    st.write(
-        "These are satellite surface temperature retrievals from Census tracts clipped to Long "
-        "Beach. Observations must have at least 30 valid pixels and 50% valid coverage. Missing "
-        "dates contribute neither a hot count nor an available observation. Shorelines and masked "
-        "pixels can affect tract averages. Thermal measurements have roughly 100 m native "
-        "resolution and are resampled to a 30 m grid."
-    )
-    st.write(
-        "Nearby tracts can be split between training and test folds. Published accuracy uses "
-        "the same dates and folds used for model selection. The audit's held-out-date checks "
-        "showed weaker accuracy. Prediction uncertainty, intervention cooling, and exposure or "
-        "equity conclusions require additional evidence."
-    )
-    st.download_button(
-        "Download this date's data (CSV)",
-        rows[["unit_id", "date", PREDICTION, TEMPERATURE, ERROR, CITY_DELTA, HEAT_PERCENTILE,
-              "hottest_fifth", "valid_fraction", *INDICES,
-              *(f"{index}_percentile" for index in INDICES)]]
-        .rename(columns={PREDICTION: "spatially_held_out_predicted_lst_celsius"})
-        .to_csv(index=False),
-        file_name=f"coolblocks_{date}.csv",
-        mime="text/csv",
-    )
+            st.session_state.planning_panel = st.session_state.active_panel
+            panel = st.segmented_control(
+                "Map context", ["Hotspots", "Tract", "Compare"], key="planning_panel",
+                required=True, label_visibility="collapsed",
+                on_change=lambda: open_panel(st.session_state.planning_panel),
+            )
+            if panel == "Hotspots":
+                if field == HOT_DATES:
+                    ranked = mapped.loc[mapped[OBSERVED_DATES].notna()].sort_values(
+                        [HOT_DATES, OBSERVED_DATES, "unit_id"], ascending=[False, False, True])
+                else:
+                    ranked = mapped.loc[mapped.hottest_fifth.eq(True)].sort_values(
+                        [TEMPERATURE, "unit_id"], ascending=[False, True])
+                show_hotspots(ranked, field == HOT_DATES, len(dates))
+            elif panel == "Tract":
+                show_tract(by_id.loc[active] if active else None, active, rows, predictions, dates,
+                           day, date_text)
+                with st.expander("Environmental relationships"):
+                    city = mapped.loc[mapped[TEMPERATURE].notna()]
+                    show_relationships(city, predictions, day, dates, active)
+            else:
+                show_comparison(by_id, pair, names, rows, date_text)
