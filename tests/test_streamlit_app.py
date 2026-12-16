@@ -178,3 +178,26 @@ def test_methods_and_environment_chart_preserve_selection(live_app):
     app.button(key="methods_toggle").click().run()
     assert app.selectbox(key="find_tract").value == "06037570203"
     assert app.button_group(key="planning_panel").value == "Tract"
+
+
+def test_screening_links_list_map_weights_and_exclusions(live_app):
+    app, _, captured, _, _ = live_app
+    app.selectbox(key="observation_date").set_value("2023-07-12").run()
+    app.button_group(key="planning_panel").set_value("Shortlist").run()
+    assert_ok(app)
+    assert app.selectbox(key="map_view").value == "Screening score"
+    assert properties(captured, "06037577504")["value"] == "Unranked"
+    assert any("110 ranked · 4 unranked" in item.value for item in app.caption)
+    assert len(app.get("download_button")) == 1
+    app.slider(key="setting_heat_weight").set_value(100).run()
+    app.slider(key="setting_current_heat_share").set_value(0).run()
+    assert_ok(app)
+    assert any("114 ranked · 0 unranked" in item.value for item in app.caption)
+    result = next(item.key for item in app.button if str(item.key).startswith("screen_"))
+    app.button(key=result).click().run()
+    unit = result.removeprefix("screen_")
+    assert app.selectbox(key="find_tract").value == unit
+    assert properties(captured, unit)["outline"] == "selected"
+    assert app.table[0].value.Criterion.tolist() == [
+        "Observed heat", "Hotspot recurrence", "Vegetation deficit (low NDVI)"
+    ]

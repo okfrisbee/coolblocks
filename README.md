@@ -70,6 +70,21 @@ On a phone the map and active panel stack. Use **Go to tract panel** and **Back 
 to move between them. The [workspace implementation notes](docs/ux-review/IMPLEMENTATION.md)
 include browser screenshots and validation details.
 
+### Build a field-investigation shortlist
+
+Open **Shortlist** to rank tracts by the selected date's observed heat, repeat hot dates, and the
+lower vegetation signal (NDVI). Under **Screening settings**, adjust the total heat weight and
+split it between the selected date and recurrence. The remaining weight goes to vegetation.
+That split uses one heat budget and one vegetation measure.
+
+Set the number of tracts you can investigate. Select a result to highlight it on the map and see
+its measured inputs, per-criterion points, and available dates. The CSV exports the selected
+shortlist with its weights, scores, and observations. Missing inputs exclude a tract when the
+corresponding criterion has a positive weight. Recurrence uses hot dates divided by dates with
+qualifying observations. Rankings are relative to the eligible tracts and current settings.
+Use them to screen candidates for follow-up. Infrastructure decisions need evidence about
+exposure, vulnerability, and feasibility.
+
 Each measured tract has equal weight in the same-date city mean and distributions. Percentiles
 use the midpoint of each tract's rank, averaging ties. The hottest fifth includes the top 20%
 of measured tracts, rounded down, with Census GEOID breaking ties at the cutoff.

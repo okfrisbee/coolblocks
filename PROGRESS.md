@@ -20,3 +20,15 @@
 ## Stage 2 · Configurable neighborhood screening
 
 - Next action — use the existing weighted scoring primitive. Create a two-part weighting control so current heat and recurrence share one heat budget, while vegetation deficit receives the remainder. Use one vegetation indicator, explain per-criterion points and exclusions, and synchronize map, ranking, and CSV. Validate the full workflow before beginning data expansion.
+
+### Stage 2 implementation
+
+- Added a Shortlist state to the same map workspace, with settings for a total heat budget and the current-heat/recurrence split. Defaults allocate 49% to current heat, 21% to observed recurrence, and 30% to low NDVI. Only one vegetation signal enters the score. The map, selectable ranks, per-criterion explanation, and downloadable list share the same result table.
+- Missing weighted inputs produce an unranked tract with a reason. Recurrence-only settings retain tracts when that day's LST is missing but repeat history exists. Recurrence uses the fraction of available dates and shows its numerator and denominator. Min-max scaling is among eligible tracts. GEOID resolves ties at the export limit. The map score is a screening score with no validated intervention or funding interpretation.
+- Files: `src/coolblocks/prioritization/screening.py`, `app/streamlit_app.py`, `tests/test_screening.py`, `tests/test_streamlit_app.py`, `tests/browser/workspace.cjs`, `README.md`.
+- Focused tests passed for weights and component points, missing inputs, recurrence-only eligibility, ties and shortlist size, shared map state, and UI explanation. Full browser workflow is running before the Stage 2 commit.
+- Stage 2 verified. All 52 tests and lint passed. Chromium exercised the July exclusion, recurrence-only reweighting, linked rank selection, preserved viewport, explanation, and 10-row CSV. The first visual pass showed the breakdown pushing results down, so it now opens on demand. The final [shortlist capture](docs/mvp/shortlist.jpg) shows the eligible count, selected rank and nearby results. Browser results from the earlier workflows also passed.
+
+## Stage 3 · Targeted environmental data expansion
+
+- Next action — find authoritative, reproducible 2023 percent canopy and imperviousness for the existing tract geography. Investigate nearby shoreline geometry, overpass weather, vulnerability data, and extra comparable Landsat scenes. Use small reproducible extracts rather than overwriting verified production artifacts. Record licensing, temporal alignment, quality, effort, contribution, and blockers by candidate.

@@ -19,6 +19,7 @@ from coolblocks.environmental import (
     hotspot_recurrence,
     tract_context,
 )
+from coolblocks.prioritization.screening import CRITERIA, RANK, SCORE, screen_tracts, shortlist
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = [
@@ -37,6 +38,7 @@ VIEWS = {
     "Observed surface temperature": TEMPERATURE,
     "Difference from city mean": CITY_DELTA,
     "Recurring hotspots": HOT_DATES,
+    "Screening score": SCORE,
     "Model · Predicted surface temperature": PREDICTION,
     "Model · Prediction error": ERROR,
 }
@@ -119,6 +121,9 @@ def build_map(units):
 
 
 def map_scale(predictions, field, date_count):
+    if field == SCORE:
+        return ([20, 40, 60, 80], ["#edeaf5", "#d2c9e6", "#ac99cb", "#8069ad", "#4f367e"],
+                ["0–<20", "20–<40", "40–<60", "60–<80", "80–100"], "Screening score (0–100)")
     if field == HOT_DATES:
         colors = ["#ecf2e9", "#abd3bc", "#5c9f85", "#28664e"]
         return (list(range(1, date_count + 1)), colors, [str(n) for n in range(date_count + 1)],
@@ -153,6 +158,11 @@ def thematic_layer(mapped, field, scale, selected, pair):
             f"{hot:.0f} of {available:.0f} dates" if pd.notna(hot) else "No observations"
             for hot, available in zip(mapped[HOT_DATES], mapped[OBSERVED_DATES], strict=True)
         ]
+    elif field == SCORE:
+        features["value"] = [
+            f"{score:.1f} / 100 · Rank {rank}" if pd.notna(score) else "Unranked"
+            for score, rank in zip(mapped[SCORE], mapped[RANK], strict=True)
+        ]
     else:
         features["value"] = mapped[field].map(
             lambda value: f"{value:.1f} °C" if pd.notna(value) else "No qualifying observation"
@@ -184,11 +194,11 @@ def thematic_layer(mapped, field, scale, selected, pair):
     return group
 
 
-def show_legend(scale, context):
+def show_legend(scale, context, missing_label="No data"):
     _, colors, labels, title = scale
     swatches = "".join(
         f'<span><i aria-hidden="true" style="background:{color}"></i>{label}</span>'
-        for color, label in zip([*colors[:len(labels)], NO_DATA], [*labels, "No data"], strict=True)
+        for color, label in zip([*colors[:len(labels)], NO_DATA], [*labels, missing_label], strict=True)
     )
     st.html(f'<div class="cb-legend"><strong>{title}</strong><div>{swatches}</div>'
             f'<p>{context}</p></div>')
@@ -346,6 +356,13 @@ def open_panel(panel):
     st.session_state.show_methods = False
 
 
+def select_panel():
+    panel = st.session_state.planning_panel
+    open_panel(panel)
+    if panel == "Shortlist":
+        set_layer("Screening score")
+
+
 def choose_tract(unit, recenter=False, focus=False):
     st.session_state.active_tract = unit
     st.session_state.find_tract = unit
@@ -354,7 +371,7 @@ def choose_tract(unit, recenter=False, focus=False):
             st.session_state.tract_a = unit
         elif unit != st.session_state.tract_a:
             st.session_state.tract_b = unit
-    else:
+    elif st.session_state.active_panel != "Shortlist" or st.session_state.show_methods:
         open_panel("Tract" if unit else "Hotspots")
     if unit and recenter:
         ensure_visible(unit)
@@ -423,6 +440,77 @@ def show_hotspots(ranking, recurring, date_count):
                    "These snapshots cover too little time to establish long-term heat patterns.")
     else:
         st.caption("The hottest fifth is the highest-temperature 20% of measured tracts, rounded down.")
+
+
+def shortlist_controls():
+    with st.expander("Screening settings"):
+        for key, label, help_text in [
+            ("heat_weight", "Heat weight (%)", "Vegetation deficit receives the remaining weight."),
+            ("current_heat_share", "Current heat share of heat weight (%)",
+             "Hotspot recurrence receives the remaining heat weight."),
+            ("shortlist_size", "Maximum tracts to investigate", "The exported list uses this limit."),
+        ]:
+            widget = f"setting_{key}"
+            st.session_state[widget] = st.session_state[key]
+            st.slider(label, 1 if key == "shortlist_size" else 0,
+                      30 if key == "shortlist_size" else 100, key=widget, help=help_text,
+                      on_change=lambda key=key, widget=widget: st.session_state.update(
+                          {key: st.session_state[widget]}))
+
+
+def show_shortlist(ranked, names, selected, day):
+    st.subheader("Screen neighborhoods")
+    st.caption("Build an exploratory list for field investigation. Investment decisions need "
+               "additional evidence about exposure, vulnerability, and feasibility.")
+    shortlist_controls()
+    picks = shortlist(ranked, st.session_state.shortlist_size)
+    eligible = ranked[RANK].notna().sum()
+    st.caption(f"{len(picks)} shortlisted · {eligible} ranked · {len(ranked) - eligible} unranked "
+               "for missing weighted criteria")
+    if selected:
+        st.markdown(f"**{names[selected]}**")
+        chosen = ranked.set_index("unit_id").reindex([selected]).iloc[0]
+        if pd.isna(chosen.dates_observed):
+            st.info("Unranked. No qualifying observations for this tract.")
+        elif pd.notna(chosen[SCORE]):
+            st.write(f"Rank **{chosen[RANK]}** · **{chosen[SCORE]:.1f}** out of 100")
+            with st.expander("Why this rank"):
+                values = {
+                    TEMPERATURE: format_measure(chosen[TEMPERATURE], ".1f", " °C"),
+                    "recurrence_fraction": (f"{chosen.dates_in_hottest_fifth:.0f} of "
+                                            f"{chosen.dates_observed:.0f} dates"),
+                    "vegetation_deficit": format_measure(chosen.ndvi, ".3f", " NDVI"),
+                }
+                st.table(pd.DataFrame([
+                    {"Criterion": label, "Observed": values[key],
+                     "Points": f"{chosen[f'{key}_points']:.1f} / "
+                               f"{chosen[f'{key}_weight_pct']:.1f}"}
+                    for key, label in CRITERIA.items()
+                ]))
+                st.caption(f"Available dates · {chosen.dates_observed:.0f}. Pixel coverage on the "
+                           f"selected date · {format_measure(chosen.valid_fraction, '.1%')}.")
+        else:
+            st.info(f"Unranked. Missing {chosen.missing_criteria}.")
+        st.button("Open tract profile", on_click=open_panel, args=("Tract",))
+    if not picks.empty:
+        with st.container(height=255, border=False):
+            for _, row in picks.iterrows():
+                unit = row.unit_id
+                st.button(f"{row[RANK]} · {names[unit]} · {row[SCORE]:.1f}",
+                          key=f"screen_{unit}", type="tertiary", width="stretch",
+                          on_click=choose_tract, args=(unit, True, True))
+        export = picks.assign(date=day, tract=picks.unit_id.map(names)).drop(
+            columns=["vegetation_deficit", "missing_criteria"]
+        )
+        st.download_button("Download shortlist (CSV)", export.to_csv(index=False),
+                           f"coolblocks_shortlist_{day}.csv", "text/csv", key="download_shortlist")
+    with st.expander("How screening works"):
+        st.caption("The heat budget is divided between measured heat today and the fraction of "
+                   "available dates in the hottest fifth. Low NDVI is the only vegetation signal "
+                   "in the score. Each active measure is scaled among eligible tracts to 0–1 and "
+                   "multiplied by its weight. A constant measure contributes zero points. "
+                   "Scores depend on the selected day and settings. GEOID breaks ties at the "
+                   "shortlist limit.")
 
 
 def show_tract(tract, selected, rows, predictions, dates, day, date_text):
@@ -562,6 +650,8 @@ if not dates:
 
 st.session_state.setdefault("active_panel", "Hotspots")
 st.session_state.setdefault("show_methods", False)
+for key, default in [("heat_weight", 70), ("current_heat_share", 70), ("shortlist_size", 10)]:
+    st.session_state.setdefault(key, default)
 names = units.sort_values("unit_id").set_index("unit_id").name.to_dict()
 with st.container(key="workspace_header", horizontal=True, horizontal_alignment="distribute",
                   vertical_alignment="center"):
@@ -573,7 +663,10 @@ with st.container(key="workspace_header", horizontal=True, horizontal_alignment=
 
 layer_control, date_control, finder = st.columns([1.35, 1, 1.45], gap="medium")
 with layer_control:
-    view = st.selectbox("Layer", VIEWS, key="map_view")
+    view = st.selectbox(
+        "Layer", VIEWS, key="map_view",
+        on_change=lambda: open_panel("Shortlist") if st.session_state.map_view == "Screening score" else None,
+    )
 with date_control:
     day = st.selectbox("Observation date", dates, index=len(dates) - 1,
                        format_func=lambda value: pd.Timestamp(value).strftime("%b %d, %Y"),
@@ -590,6 +683,12 @@ rows = predictions.loc[predictions.date == day]
 mapped = units.merge(rows, on="unit_id", how="left", validate="one_to_one").merge(
     hotspot_recurrence(predictions), on="unit_id", how="left", validate="one_to_one"
 ).sort_values("unit_id")
+ranked_screen = None
+if field == SCORE or st.session_state.active_panel == "Shortlist":
+    ranked_screen = screen_tracts(predictions, day, st.session_state.heat_weight,
+                                 st.session_state.current_heat_share)
+    mapped = mapped.merge(ranked_screen[["unit_id", SCORE, RANK]], on="unit_id",
+                          how="left", validate="one_to_one")
 by_id = mapped.set_index("unit_id")
 active = st.session_state.get("active_tract")
 pair = {label: st.session_state.get(f"tract_{label.lower()}") for label in ("A", "B")}
@@ -603,7 +702,9 @@ with map_column:
                f"City mean {rows[TEMPERATURE].mean():.1f} °C")
     if field in (PREDICTION, ERROR):
         context = f"{date_text} · Model estimates from spatial validation · {len(rows)} measured tracts"
-    show_legend(scale, context)
+    elif field == SCORE:
+        context = f"{date_text} · Exploratory screening · {ranked_screen[RANK].notna().sum()} ranked tracts"
+    show_legend(scale, context, "Unranked" if field == SCORE else "No data")
     st_folium(
         build_map(units), key="heat_map", height=500, use_container_width=True,
         feature_group_to_add=thematic_layer(
@@ -627,9 +728,9 @@ with panel_column:
         else:
             st.session_state.planning_panel = st.session_state.active_panel
             panel = st.segmented_control(
-                "Map context", ["Hotspots", "Tract", "Compare"], key="planning_panel",
+                "Map context", ["Hotspots", "Tract", "Compare", "Shortlist"], key="planning_panel",
                 required=True, label_visibility="collapsed",
-                on_change=lambda: open_panel(st.session_state.planning_panel),
+                on_change=select_panel,
             )
             if panel == "Hotspots":
                 if field == HOT_DATES:
@@ -645,5 +746,7 @@ with panel_column:
                 with st.expander("Environmental relationships"):
                     city = mapped.loc[mapped[TEMPERATURE].notna()]
                     show_relationships(city, predictions, day, dates, active)
+            elif panel == "Shortlist":
+                show_shortlist(ranked_screen, names, active, day)
             else:
                 show_comparison(by_id, pair, names, rows, date_text)
