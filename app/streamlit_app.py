@@ -403,7 +403,8 @@ def show_hotspots(ranking, recurring, date_count):
     if recurring:
         st.caption(f"{date_count} overpasses · Hot dates / available dates")
     else:
-        st.caption(f"{len(ranking)} tracts in the hottest fifth")
+        st.caption("Find places to investigate. Select a tract to see its vegetation, built-up "
+                   "surfaces, and observation history.")
     def show_rows(items, key):
         with st.container(key=key, gap=None):
             for tract in items.itertuples():
@@ -440,7 +441,7 @@ def show_tract(tract, selected, rows, predictions, dates, day, date_text):
     else:
         st.metric("Observed surface temperature", f"{tract[TEMPERATURE]:.1f} °C")
         st.write(f"**{tract[CITY_DELTA]:+.1f} °C** vs city mean · "
-                 f"Temperature percentile **{tract[HEAT_PERCENTILE]:.0f}**")
+                 f"Heat percentile **{tract[HEAT_PERCENTILE]:.0f}**")
         st.caption(f"{tract.valid_fraction:.1%} valid pixel coverage")
     st.button("Compare this tract", key="compare_selected", on_click=choose_comparison, args=(selected,))
     if pd.notna(tract[TEMPERATURE]):
@@ -600,6 +601,8 @@ with map_column:
     context = (f"Recurrence spans {len(dates)} overpasses · Daily profiles use {date_text}."
                if field == HOT_DATES else f"{date_text} · {len(rows)} measured tracts · "
                f"City mean {rows[TEMPERATURE].mean():.1f} °C")
+    if field in (PREDICTION, ERROR):
+        context = f"{date_text} · Model estimates from spatial validation · {len(rows)} measured tracts"
     show_legend(scale, context)
     st_folium(
         build_map(units), key="heat_map", height=500, use_container_width=True,
