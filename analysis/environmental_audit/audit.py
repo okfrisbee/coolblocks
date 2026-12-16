@@ -18,10 +18,11 @@ from sklearn.neighbors import NearestNeighbors
 
 from coolblocks.config import load_config
 from coolblocks.data.download import sha256
+from coolblocks.environmental import TEMPERATURE as TARGET
+from coolblocks.environmental import heat_quartile_summary
 from coolblocks.evaluation.metrics import regression_metrics
 from coolblocks.models.registry import build_model
 
-TARGET = "observed_lst_celsius"
 PREDICTED = "predicted_lst_celsius"
 KEYS = ["unit_id", "scene_id", "date"]
 LABELS = {
@@ -75,18 +76,7 @@ def describe_data(data, predictors, out):
         correlations, columns=["scope", "method", "n", "left", "right", "correlation"]
     ).to_csv(out / "correlations.csv", index=False)
 
-    cool_hot = []
-    for day, rows in by_date.items():
-        count = len(rows) // 4
-        ordered = rows.sort_values([TARGET, "unit_id"])
-        groups = {"coolest": ordered.head(count), "hottest": ordered.tail(count)}
-        for name, subset in groups.items():
-            cool_hot.append({"date": day, "group": name, "n": count, **subset[columns].mean()})
-        cool_hot.append({
-            "date": day, "group": "hottest_minus_coolest", "n": count,
-            **(groups["hottest"][columns].mean() - groups["coolest"][columns].mean()),
-        })
-    pd.DataFrame(cool_hot).to_csv(out / "hot_cool.csv", index=False)
+    heat_quartile_summary(data, predictors).to_csv(out / "hot_cool.csv", index=False)
 
     fig, axes = plt.subplots(2, 2, figsize=(9, 6), layout="constrained")
     for ax, col in zip(axes.flat, columns, strict=True):

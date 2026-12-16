@@ -12,6 +12,7 @@ from audit import KEYS, LABELS, PREDICTED, TARGET, plt, same_date_predictions
 from matplotlib.ticker import MaxNLocator
 
 from coolblocks.data.download import sha256
+from coolblocks.environmental import hotspot_recurrence, tract_context
 from coolblocks.evaluation.metrics import regression_metrics
 
 HERE = Path(__file__).resolve().parent
@@ -51,24 +52,19 @@ def compare_models(held, baselines, out):
 
 def describe_tracts(data, predictors, out):
     columns = [TARGET, *predictors]
-    by_date = data.groupby("date")
-    count = by_date[TARGET].transform("size")
-    ranks = (by_date[columns].rank(method="average") - 0.5).div(count, axis=0) * 100
-    context = data[KEYS + ["valid_fraction", *columns]].join(ranks.add_suffix("_percentile"))
-    context["represented_tracts_on_date"] = count
-    context["above_city_mean_c"] = context[TARGET] - by_date[TARGET].transform("mean")
-    context["hottest_fifth"] = by_date[TARGET].rank(ascending=False, method="first") <= count // 5
-    context["lowest_ndvi_fifth"] = by_date.ndvi.rank(method="first") <= count // 5
-    context["highest_ndbi_fifth"] = by_date.ndbi.rank(ascending=False, method="first") <= count // 5
+    context = tract_context(data[KEYS + ["valid_fraction", *columns]], predictors)
+    by_date = context.groupby("date")
+    fifth = context.represented_tracts_on_date // 5
+    context["lowest_ndvi_fifth"] = by_date.ndvi.rank(method="first") <= fifth
+    context["highest_ndbi_fifth"] = by_date.ndbi.rank(ascending=False, method="first") <= fifth
     context.to_csv(out / "tract_context.csv", index=False)
-    persistence = context.groupby("unit_id").agg(
-        dates_observed=("date", "size"),
-        dates_in_hottest_fifth=("hottest_fifth", "sum"),
+    additional = context.groupby("unit_id", as_index=False).agg(
         dates_in_lowest_ndvi_fifth=("lowest_ndvi_fifth", "sum"),
         dates_in_highest_ndbi_fifth=("highest_ndbi_fifth", "sum"),
         mean_temperature_percentile=(f"{TARGET}_percentile", "mean"),
         minimum_valid_fraction=("valid_fraction", "min"),
-    ).reset_index()
+    )
+    persistence = hotspot_recurrence(context).merge(additional, on="unit_id", validate="one_to_one")
     persistence.to_csv(out / "tract_persistence.csv", index=False)
     return context, persistence
 

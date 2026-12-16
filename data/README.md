@@ -8,9 +8,10 @@ The application works immediately after installation using these existing pipeli
 - **Included:** `../results/run_metadata.json` — source URLs/checksums, settings, package versions,
   evaluation metrics, and spatial fold memberships. Published evaluation CSVs are also included.
 
-The app displays only the **spatially held-out** estimates. In-sample estimates are explicitly
-labeled in the prediction table and are not reported as validation accuracy. There are three dates:
-2023-07-12, 2023-08-05, and 2023-08-29. This is the actual small pilot dataset, not synthetic data.
+The app uses observed rows to calculate same-date percentiles, citywide comparisons, and
+recurring hot dates. Model views display the **spatially held-out** estimates. The prediction
+table labels in-sample estimates separately. There are three dates in the Long Beach pilot:
+2023-07-12, 2023-08-05, and 2023-08-29. Four tracts lack a qualifying July observation.
 
 The included boundaries and predictions were produced by the normal workflow, in order:
 
