@@ -19,6 +19,15 @@ from coolblocks.environmental import (
     hotspot_recurrence,
     tract_context,
 )
+from coolblocks.observed_peers import (
+    CANOPY,
+    COAST_TOLERANCE_KM,
+    IMPERVIOUS,
+    MORE_CANOPY,
+    PEER_RULES,
+    measured_profiles,
+    observed_peers,
+)
 from coolblocks.prioritization.screening import CRITERIA, RANK, SCORE, screen_tracts, shortlist
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -443,6 +452,11 @@ def update_pair(slot):
         ensure_visible(unit)
 
 
+def choose_peer(unit):
+    st.session_state.tract_b = unit
+    ensure_visible(unit)
+
+
 def show_hotspots(ranking, recurring, date_count):
     st.subheader("Recurring hotspots" if recurring else "Hottest measured tracts")
     if recurring:
@@ -660,6 +674,39 @@ def show_comparison(by_id, pair, names, rows, date_text):
                        "Error is predicted minus observed.")
 
 
+def show_observed_peers(context, pair, names, rows):
+    if context is None or pair["A"] is None:
+        return
+    with st.expander("Find observed peers"):
+        profiles = measured_profiles(context, rows)
+        reference = pair["A"]
+        if reference not in profiles.index:
+            st.caption("Tract A needs a qualifying surface temperature on this date and mapped land cover.")
+            return
+        comparison = st.radio("Look for", list(PEER_RULES), key="peer_comparison")
+        _, change, _, tolerance = PEER_RULES[comparison]
+        target, matching = ("more canopy", "impervious cover") if comparison == MORE_CANOPY else (
+            "less impervious cover", "canopy"
+        )
+        st.caption(f"At least {abs(change)} percentage points {target}. Within {tolerance} points "
+                   f"of A’s {matching} and {COAST_TOLERANCE_KM} km of A’s distance from marine waters.")
+        a = profiles.loc[reference]
+        st.write(f"**Tract A** · {a[TEMPERATURE]:.1f} °C · {a[CANOPY]:.1f}% canopy · "
+                 f"{a[IMPERVIOUS]:.1f}% impervious")
+        peers = observed_peers(profiles, reference, comparison)
+        if peers.empty:
+            st.caption("No measured matches on this date. Try the other comparison or select another date.")
+        for unit, peer in peers.iterrows():
+            st.button(
+                f"{names[unit]} · {peer[TEMPERATURE]:.1f} °C · {peer[CANOPY]:.1f}% canopy · "
+                f"{peer[IMPERVIOUS]:.1f}% impervious",
+                key=f"peer_{unit}", on_click=choose_peer, args=(unit,), width="stretch",
+                help="Use this tract as B",
+            )
+        st.caption("Select a peer to use it as tract B. Both temperatures were measured on the "
+                   "selected date. Other neighborhood differences can affect surface temperature.")
+
+
 st.set_page_config(page_title="CoolBlocks · Long Beach", layout="wide")
 st.html("""
 <style>
@@ -811,3 +858,4 @@ with panel_column:
                 show_shortlist(ranked_screen, names, active, day)
             else:
                 show_comparison(by_id, pair, names, rows, date_text)
+                show_observed_peers(archive.get("tracts"), pair, names, rows)

@@ -58,6 +58,8 @@ intermediate features, and the serialized model remain local and are recreated b
 3. Use **Compare this tract** and choose **Census tract 5440.02** as Tract B. The map marks both
    tracts, and the panel compares temperature, coverage, and environmental percentiles.
    Expand **Citywide environmental reference** for the same-date city distribution.
+   Open **Find observed peers** to find measured tracts with more mapped canopy or less
+   mapped impervious cover. Selecting a result fills Tract B.
 4. Switch to **Recurring hotspots** for hot-date counts across all three overpasses. The
    **Hotspots** panel and **Observation history** show the available-date counts. Changing the
    profile date retains the tract and comparison selections. Missing readings are shown
@@ -269,3 +271,5 @@ additional summer 2022 and 2024 readings. These supplemental scenes do not chang
 The [retrospective model evaluation](docs/mvp/MODEL-EVALUATION.md) compares area, year, and joint
 holdouts on the nine dates. The strongest research candidate uses mapped physical context and
 airport temperature. **Data & methods → Nine-date research evaluation** summarizes the result.
+The [observed comparison rationale](docs/mvp/SCENARIOS.md) documents the peer screening method
+and the evidence needed before offering hypothetical cooling estimates.

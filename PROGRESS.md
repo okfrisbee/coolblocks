@@ -56,3 +56,11 @@
 ## Stage 5 · Evaluate scenarios and observed alternatives
 
 - Next action — document why cross-sectional land-cover measurements and retrospective validation cannot support intervention estimates. Add an optional, same-date observed peer comparison to the existing Compare panel. Use actual accepted measurements, show matching criteria and any missing/no-peer states, and verify the browser interaction before committing.
+- Implemented same-date observed peers for more mapped canopy or less mapped impervious cover in Compare. Eligible peers have complete mapped context and accepted surface observations. Fixed screening tolerances use the other cover measure and distance from marine waters. Selection updates Tract B and keeps the shared map/date. Short examples and a coverage replay are in [the scenario rationale](docs/mvp/SCENARIOS.md).
+- Peer coverage across three dates was 94/110, 98/114, and 98/114 for mapped canopy and 92/110, 96/114, and 96/114 for impervious cover. These are screening choices, and there are no before/after cover measurements to validate a hypothetical temperature response. No scenario estimate was added.
+- Next action — finish the tests and inspect the browser peer workflow before committing Stage 5.
+- Stage 5 verified. All 60 tests and lint passed. Chromium selected a lower-impervious peer for tract 5702.03, updated the B marker, preserved the viewport, and passed the earlier workflows. Visual review showed the peer results fit beside the map. Empty search and missing reference cases are covered by automated tests.
+
+## Stage 6 · Final validation and demo
+
+- Next action — check desktop and phone captures end to end, including the discoverability of measured peers. Verify a fresh tracked checkout with a new environment, health check, complete browser run and reproducibility checks. Prepare a field-investigation demo with verified values and link it from the README.

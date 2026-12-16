@@ -124,6 +124,25 @@ def test_map_rank_and_search_share_selection_and_comparison(live_app):
     assert properties(captured, tract_b)["outline"] == "B"
 
 
+def test_observed_peer_fills_slot_b_and_handles_no_matches(live_app):
+    app, _, captured, _, _ = live_app
+    app.selectbox(key="find_tract").set_value("06037570203").run()
+    app.button(key="compare_selected").click().run()
+    app.radio(key="peer_comparison").set_value("Less mapped impervious cover").run()
+    app.button(key="peer_06037570305").click().run()
+    assert_ok(app)
+    assert app.selectbox(key="comparison_a").value == "06037570203"
+    assert app.selectbox(key="comparison_b").value == "06037570305"
+    assert properties(captured, "06037570305")["outline"] == "B"
+    app.selectbox(key="comparison_a").set_value("06037574800").run()
+    app.radio(key="peer_comparison").set_value("More mapped canopy").run()
+    assert any("No measured matches on this date" in item.value for item in app.caption)
+    app.selectbox(key="comparison_a").set_value("06037577504").run()
+    app.selectbox(key="observation_date").set_value("2023-07-12").run()
+    assert any("Tract A needs a qualifying surface temperature" in item.value for item in app.caption)
+    assert_ok(app)
+
+
 def test_missing_date_preserves_selected_tract_and_comparison(live_app):
     app, _, captured, _, _ = live_app
     missing, available = "06037577504", "06037544002"
