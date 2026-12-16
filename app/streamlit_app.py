@@ -626,7 +626,7 @@ def show_tract(tract, selected, rows, predictions, dates, day, date_text, archiv
                            "the three 2023 pilot dates.")
 
 
-def show_comparison(by_id, pair, names, rows, date_text):
+def show_comparison(by_id, pair, names, rows, date_text, context):
     st.subheader("Compare tracts")
     st.caption(f"{date_text} · {len(rows)} measured tracts in the city reference")
     for label, unit in pair.items():
@@ -636,8 +636,12 @@ def show_comparison(by_id, pair, names, rows, date_text):
         st.selectbox(f"Tract {label}", [key for key in names if key != other], index=None,
                      placeholder="Choose a Census tract", format_func=names.get,
                      key=f"comparison_{slot}", on_change=update_pair, args=(slot,))
-    if not all(pair.values()):
-        st.caption("Choose two tracts using the pickers or click the map to fill a comparison slot.")
+    if pair["A"] is None:
+        st.caption("Choose tract A to start. You can also select a tract on the map.")
+        return
+    if pair["B"] is None:
+        show_observed_peers(context, pair, names, rows)
+        st.caption("Choose tract B from the map, the picker, or the observed peers.")
         return
     observations = by_id.loc[list(pair.values())].set_axis(["A", "B"])
     a, b = observations.loc["A"], observations.loc["B"]
@@ -648,6 +652,7 @@ def show_comparison(by_id, pair, names, rows, date_text):
                  f"**{abs(difference):.1f} °C {'warmer' if difference > 0 else 'cooler'}** in A than B.")
     else:
         st.info("At least one tract has no qualifying observation. Choose another date to compare them.")
+    show_observed_peers(context, pair, names, rows)
     metrics = {
         "Surface temperature (°C)": (TEMPERATURE, ".1f", ""),
         "Difference from city mean (°C)": (CITY_DELTA, "+.1f", ""),
@@ -721,6 +726,7 @@ st.html("""
   .st-key-context_panel [data-testid="stTable"] { overflow-x:auto; }
   .st-key-context_panel [data-testid="stTable"] td { white-space:nowrap; }
   .st-key-context_panel h2, .st-key-context_panel h3 { font-size:1.2rem; }
+  .st-key-planning_panel button { padding-inline:.62rem; min-width:0; }
   :is(.st-key-hotspot-list, .st-key-hotspot-more) button {
     justify-content:flex-start; border-bottom:1px solid #d7ded5; border-radius:0;
     text-align:left; min-height:38px;
@@ -857,5 +863,4 @@ with panel_column:
             elif panel == "Shortlist":
                 show_shortlist(ranked_screen, names, active, day)
             else:
-                show_comparison(by_id, pair, names, rows, date_text)
-                show_observed_peers(archive.get("tracts"), pair, names, rows)
+                show_comparison(by_id, pair, names, rows, date_text, archive.get("tracts"))

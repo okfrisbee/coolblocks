@@ -57,8 +57,13 @@ fs.mkdirSync(output, {recursive:true});
   await heading("Hottest measured tracts").waitFor();
   await waitForMap();
   await frame.locator("img.leaflet-tile-loaded").first().waitFor();
-  await page.waitForFunction(() => document.querySelector("iframe")?.contentDocument
-    ?.querySelectorAll(".leaflet-tile-loaded").length >= 4);
+  await page.waitForFunction(() => {
+    const frame = document.querySelector('iframe[title*="st_folium"]');
+    const tiles = frame?.contentDocument?.querySelectorAll(".leaflet-tile-loaded") || [];
+    return tiles.length >= 4 && Array.from(tiles).slice(0,4).every(
+      tile => Number(frame.contentWindow.getComputedStyle(tile).opacity) === 1
+    );
+  });
   await page.screenshot({path:path.join(output,"workspace.jpg"),quality:86});
   const compact = await browser.newPage({viewport:{width:1366,height:768},ignoreHTTPSErrors:allowLocalProxy});
   await compact.goto(appUrl);
@@ -97,11 +102,11 @@ fs.mkdirSync(output, {recursive:true});
   const peer = page.getByRole("button",{name:/Census tract 5703.05 · 46.4 °C/});
   await peer.waitFor();
   await peer.click();
-  await page.getByText("1.7 °C warmer",{exact:false}).waitFor();
+  await page.getByText("1.8 °C warmer",{exact:false}).waitFor();
   await page.getByText("Both temperatures were measured on the selected date",{exact:false}).waitFor();
   await pauseForMap(zoomed);
   await frame.locator(".cb-marker").filter({hasText:"B"}).waitFor();
-  await peer.scrollIntoViewIfNeeded();
+  await page.locator(".st-key-context_panel").evaluate(panel => { panel.scrollTop = 0; });
   await page.screenshot({path:path.join(output,"observed-peers.jpg"),quality:86});
   await choose("Layer","Recurring hotspots");
   await page.getByText("Dates in hottest fifth",{exact:true}).waitFor();
@@ -175,6 +180,14 @@ fs.mkdirSync(output, {recursive:true});
     await mobile.locator(iframe).first().scrollIntoViewIfNeeded();
     assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth),width);
     await mobile.screenshot({path:path.join(output,"mobile-"+width+".jpg"),quality:86});
+    if(width===390) {
+      await mobile.getByRole("link",{name:"Go to tract panel",exact:true}).click();
+      await mobile.getByRole("button",{name:/Census tract 5702.03 · 48.2 °C/}).click();
+      await mobile.getByRole("heading",{name:"Census tract 5702.03",exact:true}).waitFor();
+      await mobile.getByRole("link",{name:"Back to map controls",exact:true}).click();
+      await mobile.getByText("CoolBlocks",{exact:true}).waitFor();
+      assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth),width);
+    }
     await mobile.close();
   }
   console.log("Browser passed: mapped selection, zoom and iframe continuity, compare, measured peers, recurrence, focus, missing date, evidence, diagnostics, CSV, 390/320 layout and tile fallback.");

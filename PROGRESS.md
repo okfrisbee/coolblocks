@@ -8,7 +8,7 @@
 - Design constraints — retain the working map shell and analysis code. Treat all rankings as screening using measured tract context. Keep observational, predictive, and causal statements distinct.
 - Known limits — three summer 2023 overpasses, four missing tract-date observations, and limited predictive evidence from the current spectral-only model. No stakeholder sessions have been conducted in this thread.
 - Next action — launch the current app, rerun the Chromium workflow, inspect captures, and verify first-time purpose, navigation, and evidence discoverability.
-- Resume — read this file and check `git status --short --branch` and `git log -5 --oneline`. Continue Stage 1 unless a later checkpoint below records its verification. Read the [full goal](/home/sokf/.codex/attachments/87e84a99-18c0-48ee-8ca1-0dda25c5ac5f/pasted-text-1.txt) for the sequential scope.
+- Resume — read this file and check `git status --short --branch` and `git log -5 --oneline`. Continue from the latest verified checkpoint below. The six-stage submission scope was provided in the project conversation.
 
 ### Stage 1 review and iteration
 
@@ -64,3 +64,9 @@
 ## Stage 6 · Final validation and demo
 
 - Next action — check desktop and phone captures end to end, including the discoverability of measured peers. Verify a fresh tracked checkout with a new environment, health check, complete browser run and reproducibility checks. Prepare a field-investigation demo with verified values and link it from the README.
+- Refined the final comparison layout after reviewing the clean-install browser captures. The navigation fits the desktop context panel in one row. Peer search appears next to the comparison controls, and the measured temperature difference appears above its optional details. Added phone navigation and measured peer assertions to the browser replay.
+- A fresh `git archive` checkout with a new Python 3.12.3 environment passed `make setup`, `pip check`, `make test lint eval`, and the local health check. All 60 tests passed with the existing dependency warning. The environmental archive replay matched the four published files. The nine-date evaluation regenerated all seven CSVs byte-for-byte, with the fresh environment recording scikit-learn 1.10.0 instead of 1.9.1 in the manifest. Stage 4 also verified an exact replay with 1.9.1.
+- The [field-investigation demo](docs/mvp/DEMO.md) follows a planner checking observed heat, recurrence and cover, choosing a measured peer, and ranking and exporting a three-tract field shortlist. Verified the example scores and rank changes against the bundled data using the same screening functions.
+- Verified the final Chromium run on the fresh install. Map selection, viewport continuity, measured peer selection, recurrence, environmental evidence, missing data, technical diagnostics, exports, mobile anchor navigation and the tile fallback passed. Inspected the [workspace](docs/mvp/workspace.jpg), [observed peer](docs/mvp/observed-peers.jpg), [shortlist](docs/mvp/shortlist.jpg) and [phone map](docs/mvp/mobile.jpg) captures. The review was an expert walkthrough with no stakeholder sessions.
+- Durable checkpoints: Stage 1 `b540ab4`, Stage 2 `3d31a8e`, Stage 3 `7d841f2`, Stage 4 `30487d9`, Stage 5 `114636d`. The final validation commit closes Stage 6 on the audit branch. No work is pending for the six-stage goal.
+- Remaining product limits: three dates drive the pilot map and recurrence, missing measurements can change shortlist eligibility, and accepted-observation model accuracy does not establish accuracy for missing tracts. Scenario estimates remain deferred. Resume future work from the demo and model/source documentation when requested.
