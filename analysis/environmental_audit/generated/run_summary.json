@@ -1,0 +1,40 @@
+{
+  "published_predictions_sha256": "116c84bc377182259bfb161cfa14db9b650763367e9ceb2808469f76ae233448",
+  "current_config_sections_differing_from_published_settings": [
+    "landsat"
+  ],
+  "python": "3.12.3",
+  "packages": {
+    "numpy": "2.5.5",
+    "pandas": "2.3.3",
+    "pyarrow": "26.0.1",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "matplotlib": "3.11.2",
+    "joblib": "1.6.0"
+  },
+  "local_features_sha256": "e44135396d358efb0a666eea1e5397c5a20fc4a5c45f96754175cc63a0cdc4d8",
+  "local_features_match_published_hash": true,
+  "candidate_rows": 342,
+  "rows": 338,
+  "complete_tracts": 110,
+  "date_share_of_total_lst_variation": 0.340824825132342,
+  "inference_source": "loaded_local_artifact",
+  "model_sha256": "5a700c22cc39966865ed8fbf2ea9f88dc0426d50f13990b667db56f26791bd13",
+  "model_class": "RandomForestRegressor",
+  "model_index_order": [
+    "ndvi",
+    "ndbi",
+    "ndwi"
+  ],
+  "first_row": {
+    "unit_id": "06037544002",
+    "scene_id": "LC08_L2SP_041036_20230712_02_T1",
+    "date": "2023-07-12",
+    "ndvi": 0.2368079423904419,
+    "ndbi": -0.055136844515800476,
+    "ndwi": -0.27286776900291443,
+    "predicted_celsius": 47.35053835217895
+  },
+  "max_absolute_delta_against_published_fitted_c": 1.4210854715202004e-14
+}
