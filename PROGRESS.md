@@ -32,3 +32,16 @@
 ## Stage 3 · Targeted environmental data expansion
 
 - Next action — find authoritative, reproducible 2023 percent canopy and imperviousness for the existing tract geography. Investigate nearby shoreline geometry, overpass weather, vulnerability data, and extra comparable Landsat scenes. Use small reproducible extracts rather than overwriting verified production artifacts. Record licensing, temporal alignment, quality, effort, contribution, and blockers by candidate.
+
+### Stage 3 implementation
+
+- Downloaded six isolated Landsat crop sets and reused the production feature builder. All six yielded coverage, producing 670 supplemental rows. The original app layers, pilot dates, and predictions remain distinct.
+- Integrated 2023 canopy and impervious cell means, TIGER ocean/bay distance, 2022 national SVI rank, and Long Beach Airport overpass weather. All 114 tracts have physical cover and coast distance. SVI has 109 valid tracts. Air temperature and dew point cover all nine dates, with one wind value unavailable. The tract profile exposes cover and context, and history exposes additional observed readings.
+- MRLC WCS 2.0 temporal requests returned XML errors. WCS 1.0 gave native-scale 2023 values distinct from 2022 for both rasters. The attempted state-specific CDC filename returned 404 and was replaced by the official national table, explicitly labeled as national.
+- Ran the archive builder from the verified cache and compared every output, including provenance, byte-for-byte. Source/window licensing and expected limitations are in `docs/mvp/ENVIRONMENT.md`. Tests verify geographies, scene keys, hashes, NOAA QC, range limits, UI provenance, and that only the three pilot dates appear in the selector.
+- Next action — finish the full tests and live test of tract archive access, then commit Stage 3 before model evaluation.
+- Verified Stage 3 in Chromium, including mapped land cover in the [environment profile](docs/mvp/environment-profile.jpg), archived history, the unchanged 2023 primary workflow, and shortlist CSV. Offline regeneration matched the checked-in bundle byte-for-byte. All 55 tests and lint passed, with the existing dependency warning. The isolated Landsat downloads and crop builder completed for all six requested scenes.
+
+## Stage 4 · Evaluate meaningful ML improvement
+
+- Next action — evaluate the nine observed scenes with held-out tracts, held-out years, and joint geographic/year holdouts. Compare simple mean, airport, low NDVI, and measured-history rules with existing linear/forest architectures on spectral, physical, and combined predictor groups. Quantify both temperature error and capture of observed hot tracts. Do not replace production artifacts without evidence for the deployment use case.

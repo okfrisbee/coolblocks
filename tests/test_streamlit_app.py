@@ -201,3 +201,14 @@ def test_screening_links_list_map_weights_and_exclusions(live_app):
     assert app.table[0].value.Criterion.tolist() == [
         "Observed heat", "Hotspot recurrence", "Vegetation deficit (low NDVI)"
     ]
+
+
+def test_tract_profile_reports_supplemental_context_without_changing_pilot_dates(live_app):
+    app, _, _, _, _ = live_app
+    app.selectbox(key="find_tract").set_value("06037570203").run()
+    assert_ok(app)
+    assert any("Mapped tree canopy" in item.value for item in app.markdown)
+    assert any("Long Beach Airport air temperature" in item.value for item in app.caption)
+    assert any("Hottest fifth on **3 of 3** available dates" in item.value for item in app.caption)
+    assert app.selectbox(key="observation_date").options == ["Jul 12, 2023", "Aug 05, 2023", "Aug 29, 2023"]
+    assert any("Additional 2022 and 2024 overpasses" in item.value for item in app.markdown)

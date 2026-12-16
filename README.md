@@ -257,3 +257,11 @@ See the [data sheet](docs/data_sheet.md), [model card](docs/model_card.md),
 ## Team
 
 Kevin Luu, Fristine Sok, Eric Lee, Yasasvi Kotagiri
+
+## Supplemental data and research
+
+The app includes 2023 mapped canopy and impervious-cover estimates, coastal context, and
+airport weather matched before the overpass. Open a tract's observation history to see
+additional summer 2022 and 2024 readings. These supplemental scenes do not change the three
+2023 dates used by the main map and recurrence screening. See the
+[environment archive and reproduction instructions](docs/mvp/ENVIRONMENT.md).

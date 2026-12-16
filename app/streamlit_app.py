@@ -27,6 +27,11 @@ REQUIRED = [
     ROOT / "results/predictions.parquet",
     ROOT / "results/run_metadata.json",
 ]
+ARCHIVE = {
+    "tracts": ROOT / "data/environment/tract_context.csv",
+    "weather": ROOT / "data/environment/overpass_weather.csv",
+    "history": ROOT / "data/environment/additional_observations.csv",
+}
 NO_DATA = "#a5afaa"
 PREDICTION = "oof_predicted_lst_celsius"
 ERROR = "prediction_error_celsius"
@@ -61,7 +66,11 @@ def load_outputs(stamps):
     units = gpd.read_file(REQUIRED[0])
     predictions = tract_context(pd.read_parquet(REQUIRED[1]))
     predictions[ERROR] = predictions[PREDICTION] - predictions[TEMPERATURE]
-    return units, predictions, json.loads(REQUIRED[2].read_text())
+    archive = {
+        name: pd.read_csv(path, dtype={"unit_id": str})
+        for name, path in ARCHIVE.items() if path.is_file()
+    }
+    return units, predictions, json.loads(REQUIRED[2].read_text()), archive
 
 
 def build_map(units):
@@ -286,7 +295,7 @@ def show_relationships(city, predictions, day, dates, selected):
     st.caption(INDEX_GUIDE)
 
 
-def show_methods(metadata, rows, dates, day):
+def show_methods(metadata, rows, dates, day, archive):
     st.subheader("Data & methods")
     st.write("Landsat measures the temperature of land surfaces at the time of an overpass. "
              "Air temperature and personal exposure require separate measurements.")
@@ -341,6 +350,11 @@ def show_methods(metadata, rows, dates, day):
         audit_url = "https://github.com/okfrisbee/coolblocks/blob/analysis/environmental-audit"
         st.markdown(f"[Data sheet]({audit_url}/docs/data_sheet.md) · "
                     f"[Relationship audit]({audit_url}/analysis/environmental_audit/RELATIONSHIPS.md)")
+        if "history" in archive:
+            st.write("The supplemental archive provides six additional 2022 and 2024 overpasses "
+                     "for tract history and research. Map and screening recurrence use the "
+                     "three summer 2023 pilot overpasses.")
+            st.markdown(f"[Supplemental data and provenance]({audit_url}/docs/mvp/ENVIRONMENT.md)")
 
 
 def format_measure(value, fmt, suffix=""):
@@ -513,7 +527,27 @@ def show_shortlist(ranked, names, selected, day):
                    "shortlist limit.")
 
 
-def show_tract(tract, selected, rows, predictions, dates, day, date_text):
+def show_archive_context(archive, selected, day):
+    if "tracts" in archive:
+        physical = archive["tracts"].set_index("unit_id").reindex([selected]).iloc[0]
+        st.write(f"Mapped tree canopy **{format_measure(physical.canopy_pct, '.1f', '%')}** · "
+                 f"Impervious surface **{format_measure(physical.impervious_pct, '.1f', '%')}**")
+        st.caption("2023 NLCD estimates over the mapped land within this tract.")
+        with st.expander("Coastal and community context"):
+            st.write("Distance from a tract land-interior point to mapped ocean or bay "
+                     f"**{format_measure(physical.marine_distance_km, '.2f', ' km')}**")
+            st.write(f"2022 CDC/ATSDR national SVI rank **{format_measure(physical.svi_us_rank, '.2f')}**")
+            st.caption("SVI is an area-level all-hazards indicator. The scale runs from 0 to 1 "
+                       "with higher values indicating greater relative vulnerability.")
+    if "weather" in archive:
+        readings = archive["weather"].set_index("date")
+        if day in readings.index:
+            weather = readings.loc[day]
+            st.caption("Long Beach Airport air temperature before the overpass · "
+                       f"{format_measure(weather.airport_air_c, '.1f', ' °C')}")
+
+
+def show_tract(tract, selected, rows, predictions, dates, day, date_text, archive):
     if tract is None:
         st.subheader("Select a tract")
         st.caption("Use the map, the hotspot list, or Find tract.")
@@ -534,6 +568,7 @@ def show_tract(tract, selected, rows, predictions, dates, day, date_text):
     st.button("Compare this tract", key="compare_selected", on_click=choose_comparison, args=(selected,))
     if pd.notna(tract[TEMPERATURE]):
         st.markdown("**Environmental profile**")
+        show_archive_context(archive, selected, day)
         for index in ("ndvi", "ndbi"):
             st.write(f"{INDEX_LABELS[index]} · **{tract[index]:.3f}** · "
                      f"Percentile {tract[f'{index}_percentile']:.0f}")
@@ -551,6 +586,16 @@ def show_tract(tract, selected, rows, predictions, dates, day, date_text):
             "Hottest fifth": history.hottest_fifth.map({True: "Yes", False: "No"})
             .fillna("No qualifying observation").to_numpy(),
         }), hide_index=True)
+        if "history" in archive:
+            history = archive["history"]
+            older = history.loc[history.unit_id == selected, ["date", TEMPERATURE, "valid_fraction"]]
+            if not older.empty:
+                st.markdown("**Additional 2022 and 2024 overpasses**")
+                st.dataframe(older.rename(columns={
+                    "date": "Date", TEMPERATURE: "Observed (°C)", "valid_fraction": "Valid fraction",
+                }).round({"Observed (°C)": 1, "Valid fraction": 3}), hide_index=True)
+                st.caption("These research observations supplement the history. Recurrence uses "
+                           "the three 2023 pilot dates.")
 
 
 def show_comparison(by_id, pair, names, rows, date_text):
@@ -642,7 +687,9 @@ if not all(path.exists() for path in REQUIRED):
                "from the project root with `make data features train`.")
     st.stop()
 
-units, predictions, metadata = load_outputs(tuple(path.stat().st_mtime_ns for path in REQUIRED))
+units, predictions, metadata, archive = load_outputs(
+    tuple(path.stat().st_mtime_ns if path.is_file() else None for path in [*REQUIRED, *ARCHIVE.values()])
+)
 dates = sorted(predictions.date.unique())
 if not dates:
     st.info("No tracts passed the coverage checks.")
@@ -724,7 +771,7 @@ with panel_column:
             st.html('<script>requestAnimationFrame(() => document.getElementById("map-context")'
                     '?.focus());</script>', unsafe_allow_javascript=True)
         if st.session_state.show_methods:
-            show_methods(metadata, rows, dates, day)
+            show_methods(metadata, rows, dates, day, archive)
         else:
             st.session_state.planning_panel = st.session_state.active_panel
             panel = st.segmented_control(
@@ -742,7 +789,7 @@ with panel_column:
                 show_hotspots(ranked, field == HOT_DATES, len(dates))
             elif panel == "Tract":
                 show_tract(by_id.loc[active] if active else None, active, rows, predictions, dates,
-                           day, date_text)
+                           day, date_text, archive)
                 with st.expander("Environmental relationships"):
                     city = mapped.loc[mapped[TEMPERATURE].notna()]
                     show_relationships(city, predictions, day, dates, active)
