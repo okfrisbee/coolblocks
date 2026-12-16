@@ -1,0 +1,32 @@
+{
+  "rows": 1008,
+  "dates": [
+    "2022-07-01",
+    "2022-08-02",
+    "2022-09-03",
+    "2023-07-12",
+    "2023-08-05",
+    "2023-08-29",
+    "2024-07-22",
+    "2024-08-15",
+    "2024-09-08"
+  ],
+  "geographic_bands": 5,
+  "scikit_learn": "1.9.1",
+  "inputs": {
+    "results/predictions.parquet": "116c84bc377182259bfb161cfa14db9b650763367e9ceb2808469f76ae233448",
+    "data/environment/additional_observations.csv": "512d5340357f986d1b9a5e1cbad33f529ba8d61f3110cf6df06e4fcc6328384c",
+    "data/environment/tract_context.csv": "e995ad776d7eb1ba70dc530643010f75125d9b6b6509e1d2be52f4c4b8dd3678",
+    "data/environment/overpass_weather.csv": "b21df9dd9a94209bd7623bdef3b66fb7a007efa5e38339432481d612cc505692",
+    "data/processed/units.geojson": "dc77e53e2ba54683080088f5e0b4817ff72bfa9564e49f0d3a0de122ef2b186d"
+  },
+  "outputs": {
+    "scores.csv": "c496fe9a34301cf403d27e28630db8f15320f7071c96218cef95bc859595a196",
+    "by-date.csv": "c3444e01574322790879719c598405195a500816a1edec37c94cb5d4dc4ef5fc",
+    "folds.csv": "cbce6341205f10c644e5f54ae90dff0482bb9c123a758d278406738b52250ba2",
+    "relationships.csv": "68c82c38801b8edd886bb6a12c2e41ffbb94151c46e757f663f225f767808911",
+    "error-cohorts.csv": "88d21f16d3f718483de465b187423730e69cd1138f12625b3d5729a9001ad2f7",
+    "largest-errors.csv": "4f1727c8e1dc6b6e210e1f2f6bab4a35665abb3417f5cae10c984dc275000ae9",
+    "spatial-bands.csv": "3210e1d54be84f2e179997532d8140196181e69840bb61f5e6a835c482ce9b46"
+  }
+}

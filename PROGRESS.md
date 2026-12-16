@@ -45,3 +45,14 @@
 ## Stage 4 · Evaluate meaningful ML improvement
 
 - Next action — evaluate the nine observed scenes with held-out tracts, held-out years, and joint geographic/year holdouts. Compare simple mean, airport, low NDVI, and measured-history rules with existing linear/forest architectures on spectral, physical, and combined predictor groups. Quantify both temperature error and capture of observed hot tracts. Do not replace production artifacts without evidence for the deployment use case.
+
+### Stage 4 evaluation
+
+- Added `src/coolblocks/evaluation/environment_models.py`. It prepares 1,008 paired observations over nine dates, keeping neighboring tracts in north–south geographic bands. Protocols hold out each band, each year, and each year/band jointly. Every candidate is scored exactly once per row within a protocol.
+- Models reuse the production registry and compare spectral, physical-plus-airport, and combined inputs. No model includes SVI. Baselines include training mean, airport plus a training offset, date mean where same-date observations are known, low vegetation rules, and same-tract historical recurrence where prior observations are available. Report both regression and daily hottest-fifth shortlist capture. Report feature associations after centering by observation date.
+- Next action — inspect results, verify the artifact hashes and split isolation, and decide if any candidate merits production use. Keep the validated pilot predictions until this review is complete.
+- Verified all 58 tests, lint, the complete Chromium flow including the research diagnostics, and byte-for-byte regeneration of the nine-date evaluation. Physical-plus-airport linear regression led the joint holdout with 2.23°C MAE and 129 of 196 observed hottest-fifth slots captured. The 2024 forward check and low-coverage errors did not justify replacing the pilot model or claiming missing-area accuracy. Details and alternatives are in [the model evaluation](docs/mvp/MODEL-EVALUATION.md).
+
+## Stage 5 · Evaluate scenarios and observed alternatives
+
+- Next action — document why cross-sectional land-cover measurements and retrospective validation cannot support intervention estimates. Add an optional, same-date observed peer comparison to the existing Compare panel. Use actual accepted measurements, show matching criteria and any missing/no-peer states, and verify the browser interaction before committing.

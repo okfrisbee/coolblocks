@@ -265,3 +265,7 @@ airport weather matched before the overpass. Open a tract's observation history 
 additional summer 2022 and 2024 readings. These supplemental scenes do not change the three
 2023 dates used by the main map and recurrence screening. See the
 [environment archive and reproduction instructions](docs/mvp/ENVIRONMENT.md).
+
+The [retrospective model evaluation](docs/mvp/MODEL-EVALUATION.md) compares area, year, and joint
+holdouts on the nine dates. The strongest research candidate uses mapped physical context and
+airport temperature. **Data & methods → Nine-date research evaluation** summarizes the result.

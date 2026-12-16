@@ -31,6 +31,7 @@ ARCHIVE = {
     "tracts": ROOT / "data/environment/tract_context.csv",
     "weather": ROOT / "data/environment/overpass_weather.csv",
     "history": ROOT / "data/environment/additional_observations.csv",
+    "ml_scores": ROOT / "results/environment-ml/scores.csv",
 }
 NO_DATA = "#a5afaa"
 PREDICTION = "oof_predicted_lst_celsius"
@@ -355,6 +356,19 @@ def show_methods(metadata, rows, dates, day, archive):
                      "for tract history and research. Map and screening recurrence use the "
                      "three summer 2023 pilot overpasses.")
             st.markdown(f"[Supplemental data and provenance]({audit_url}/docs/mvp/ENVIRONMENT.md)")
+    if "ml_scores" in archive:
+        with st.expander("Nine-date research evaluation"):
+            scores = archive["ml_scores"].set_index(["protocol", "model"])
+            joint = scores.loc["joint", "physical_weather_linear"]
+            spectral = scores.loc["joint", "spectral_linear"]
+            st.write(
+                f"Holding out both an area and a year, a research linear fit using mapped "
+                f"land cover, coast distance and airport weather averaged {joint.mae:.2f} °C "
+                f"absolute error. The spectral-only linear fit averaged {spectral.mae:.2f} °C."
+            )
+            st.caption("Research evaluation of accepted observations. The map uses the separately "
+                       "validated 2023 predictions.")
+            st.markdown(f"[Model comparison and limitations]({audit_url}/docs/mvp/MODEL-EVALUATION.md)")
 
 
 def format_measure(value, fmt, suffix=""):

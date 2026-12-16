@@ -121,6 +121,8 @@ fs.mkdirSync(output, {recursive:true});
   const csv = fs.readFileSync(await exported.path(),"utf8").trim().split("\n");
   assert.equal(csv.length, 111);
   assert.ok(csv[0].includes("spatially_held_out_predicted_lst_celsius"));
+  await page.getByText("Nine-date research evaluation",{exact:true}).click();
+  await page.getByText("averaged 2.23 °C",{exact:false}).waitFor();
   await page.getByRole("button",{name:"Back to workspace",exact:true}).click();
   await heading("Census tract 5775.04").waitFor();
   await frame.getByRole("button",{name:"Fit to city",exact:true}).click();
