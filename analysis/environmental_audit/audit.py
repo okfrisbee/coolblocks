@@ -113,6 +113,29 @@ def describe_data(data, predictors, out):
     return complete
 
 
+def same_date_predictions(data, folds, predictors, seed, variants):
+    """Predict held-out tracts using same-date means from training tracts only."""
+    parts = []
+    for fold in folds:
+        train = data[data.unit_id.isin(fold["train_units"])]
+        test = data[data.unit_id.isin(fold["test_units"])]
+        assert len(train) == fold["train_rows"] and len(test) == fold["test_rows"]
+        assert not set(train.unit_id).intersection(test.unit_id)
+        means = train.groupby("date")[predictors + [TARGET]].mean()
+        train_delta = train[predictors + [TARGET]] - means.loc[train.date].set_axis(train.index)
+        test_means = means.loc[test.date].set_axis(test.index)
+        test_delta = test[predictors] - test_means[predictors]
+        result = test[KEYS + [TARGET]].assign(fold=fold["fold"], date_mean=test_means[TARGET])
+        for name, (model_name, columns) in variants.items():
+            model = build_model(model_name, seed)
+            model.fit(train_delta[columns], train_delta[TARGET])
+            result[name] = result.date_mean + model.predict(test_delta[columns])
+        parts.append(result)
+    held = pd.concat(parts)
+    assert len(held) == len(data) and not held.duplicated(KEYS).any()
+    return held
+
+
 def evaluate(data, oof, metadata, cfg, predictors, out):
     evaluations = []
 
@@ -142,35 +165,17 @@ def evaluate(data, oof, metadata, cfg, predictors, out):
                 np.testing.assert_allclose(result[metric], expected)
 
     # Reuse the saved spatial folds. Compute means using only the training tracts of each date.
-    variants = {"date_mean": [], "date_mean_plus_linear": predictors}
-    variants.update({f"date_mean_plus_{col}": [col] for col in predictors})
+    variants = {"date_mean_plus_linear": ("linear", predictors)}
+    variants.update({f"date_mean_plus_{col}": ("linear", [col]) for col in predictors})
     variants.update({
-        f"date_mean_plus_linear_without_{col}": [p for p in predictors if p != col]
+        f"date_mean_plus_linear_without_{col}": ("linear", [p for p in predictors if p != col])
         for col in predictors
     })
-    spatial_predictions = {name: [] for name in variants}
-    for fold in metadata["spatial_folds"]:
-        train = data[data.unit_id.isin(fold["train_units"])]
-        test = data[data.unit_id.isin(fold["test_units"])]
-        assert len(train) == fold["train_rows"] and len(test) == fold["test_rows"]
-        assert not set(train.unit_id).intersection(test.unit_id)
-        means = train.groupby("date")[predictors + [TARGET]].mean()
-        train_delta = train[predictors + [TARGET]] - means.loc[train.date].set_axis(train.index)
-        test_means = means.loc[test.date].set_axis(test.index)
-        test_delta = test[predictors] - test_means[predictors]
-        for name, columns in variants.items():
-            pred = test_means[TARGET].copy()
-            if columns:
-                model = build_model("linear", cfg["seed"])
-                model.fit(train_delta[columns], train_delta[TARGET])
-                pred += model.predict(test_delta[columns])
-            spatial_predictions[name].append(test[KEYS + [TARGET]].assign(prediction=pred))
-    for name, parts in spatial_predictions.items():
-        rows = pd.concat(parts)
-        assert len(rows) == len(data) and not rows.duplicated(KEYS).any()
-        record(rows, rows.prediction, "same_date_spatial", name, "pooled")
-        for day, test in rows.groupby("date"):
-            record(test, test.prediction, "same_date_spatial", name, day)
+    held = same_date_predictions(data, metadata["spatial_folds"], predictors, cfg["seed"], variants)
+    for name in ["date_mean", *variants]:
+        record(held, held[name], "same_date_spatial", name, "pooled")
+        for day, test in held.groupby("date"):
+            record(test, test[name], "same_date_spatial", name, day)
 
     # Three leave-one-date-out checks, with no held-out-date information used for fitting.
     temporal_predictions = {name: [] for name in cfg["modeling"]["models"]}

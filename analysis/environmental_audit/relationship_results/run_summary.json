@@ -1,0 +1,28 @@
+{
+  "python": "3.12.3",
+  "packages": {
+    "numpy": "2.5.5",
+    "pandas": "2.3.3",
+    "scikit-learn": "1.9.1",
+    "matplotlib": "3.11.2",
+    "scipy": "1.18.1",
+    "pyarrow": "26.0.1"
+  },
+  "input_sha256": {
+    "results/predictions.parquet": "116c84bc377182259bfb161cfa14db9b650763367e9ceb2808469f76ae233448",
+    "results/oof_predictions.csv": "5a3a17021ccb2fbed7c94f6755581b0c218d59f6cf333beebb30b2b878b2711c",
+    "results/run_metadata.json": "1472a681da42d028872c864e8f38e8599a4912bb4011d0449ad1e51800f3783e"
+  },
+  "rows": 338,
+  "tracts": 114,
+  "dates": [
+    "2023-07-12",
+    "2023-08-05",
+    "2023-08-29"
+  ],
+  "folds": 5,
+  "fit_seed": 42,
+  "disagreement_p90_c": 1.7764770034822632,
+  "example_tract": "06037570203",
+  "example_date": "2023-08-29"
+}
