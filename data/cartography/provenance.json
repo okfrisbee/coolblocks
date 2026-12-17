@@ -1,0 +1,21 @@
+{
+  "sources": {
+    "place.zip": {
+      "url": "https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_06_place_500k.zip",
+      "sha256": "72ec1bbfdec686577cc8c85581a4607a7e157ac3a3fc82fbef5dd54755016fe7"
+    },
+    "tl_2023_06_prisecroads.zip": {
+      "url": "https://www2.census.gov/geo/tiger/TIGER2023/PRISECROADS/tl_2023_06_prisecroads.zip",
+      "sha256": "b40250a77a6897083b58c86429a33666b59443ffc2e93addd2fc2139c5bd6778"
+    },
+    "tl_2023_06037_areawater.zip": {
+      "url": "https://www2.census.gov/geo/tiger/TIGER2023/AREAWATER/tl_2023_06037_areawater.zip",
+      "sha256": "5287a7df04b971e7df9f1dee0c5b3e7cca19af8743b396a0c79de5a364e1b960"
+    },
+    "tl_2023_06059_areawater.zip": {
+      "url": "https://www2.census.gov/geo/tiger/TIGER2023/AREAWATER/tl_2023_06059_areawater.zip",
+      "sha256": "1a00807905bf472cfd5a1272dadabb61e7ccb09f0c3ee0e230a6ec5e7d4d35ae"
+    }
+  },
+  "output_sha256": "5272377ca9f1be5c2002286101051cf9df4b0cca32aa8890f1ecdeca0db20015"
+}
