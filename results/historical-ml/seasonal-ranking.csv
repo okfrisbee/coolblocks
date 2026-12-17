@@ -174,10 +174,10 @@ joint,training_mean,2023,113,22,0,-0.42696672
 joint,training_mean,2024,113,22,0,-0.44421708
 joint,training_mean,2025,114,22,0,-0.58080089
 joint,training_mean,2026,114,22,0,-0.52278352
-year,airport_training_offset,2022,113,22,1.5647059,-0.38449909
-year,airport_training_offset,2023,113,22,1.6376812,-0.23852708
-year,airport_training_offset,2024,113,22,4.8888889,0.48455296
-year,airport_training_offset,2025,114,22,6.6363636,0.057749239
+year,airport_training_offset,2022,113,22,4.2831858,
+year,airport_training_offset,2023,113,22,4.2831858,
+year,airport_training_offset,2024,113,22,4.2831858,
+year,airport_training_offset,2025,114,22,4.245614,
 year,airport_training_offset,2026,114,22,4.245614,
 year,coast_relative_linear,2022,113,22,17,0.63602868
 year,coast_relative_linear,2023,113,22,13,0.39186739
@@ -264,8 +264,8 @@ year,spectral_linear,2023,113,22,5,0.32252645
 year,spectral_linear,2024,113,22,3,0.27836183
 year,spectral_linear,2025,114,22,3,0.38194852
 year,spectral_linear,2026,114,22,4,0.21594135
-year,training_mean,2022,113,22,1.8117647,-0.1842318
+year,training_mean,2022,113,22,4.2831858,
 year,training_mean,2023,113,22,4.2831858,
 year,training_mean,2024,113,22,4.2831858,
-year,training_mean,2025,114,22,6.6352941,0.30022629
+year,training_mean,2025,114,22,4.245614,
 year,training_mean,2026,114,22,4.245614,

@@ -123,6 +123,8 @@ fs.mkdirSync(output, {recursive:true});
   await choose("Observation date","Jul 12, 2023");
   await choose("Find tract","5775.04","Census tract 5775.04 · 06037577504");
   await page.getByText("No qualifying observation on this date.",{exact:false}).waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll(".st-key-context_panel p")]
+    .filter(item => item.textContent === "Observation history").length === 1);
   await page.getByText("Observation history",{exact:true}).click();
   await page.getByText("Environmental relationships",{exact:true}).click();
   await choose("Environmental indicator","Water-related signal (NDWI)");

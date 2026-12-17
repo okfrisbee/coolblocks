@@ -1,4 +1,7 @@
-# Data sheet
+# 2023 pilot data sheet
+
+The default planning workspace uses a separate 2022–2026 archive. Its provenance, station
+weather and all 82 date outcomes are recorded in the [historical data sheet](mvp/HISTORICAL-DATA.md).
 
 ## Sources and provenance
 

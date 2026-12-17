@@ -162,6 +162,8 @@ def seasonal_ranking(predictions):
         estimates = block.estimate
         if block.predicts_celsius.iloc[0]:
             estimates = estimates - block.groupby("date").estimate.transform("mean")
+            # Subtraction can leave floating-point noise when every tract has the same score.
+            estimates = estimates.mask(estimates.abs().lt(1e-10), 0.0)
         rows = block.assign(**{TEMPERATURE: centered}, estimate=estimates).groupby("unit_id").agg(
             **{TEMPERATURE: (TEMPERATURE, "mean")}, estimate=("estimate", "mean"),
             days=("date", "size"),

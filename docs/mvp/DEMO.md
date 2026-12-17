@@ -1,47 +1,41 @@
 # CoolBlocks field-investigation demo
 
-**Use case.** A Long Beach sustainability team has time to visit three neighborhoods. It wants
-to find tracts with relatively hot surfaces on the observed dates, understand their environmental
-context, and export a list for follow-up.
+**Use case.** A Long Beach sustainability team can visit three neighborhoods. It needs a
+shortlist of tracts that were often warmer than the city on sampled summer dates, with
+enough context to plan what to investigate.
 
-1. **Find heat.** Open the app with `make app`. In **Hotspots**, use the default August 29, 2023
-   observation. Switch between **Observed surface temperature** and **Difference from city mean**
-   to see the measured surface heat and local reference. Select **Census tract 5702.03**.
-   It measured 48.2°C, about 2.9°C above the mean, at the 95th percentile of 114 measured
-   tracts. It had full valid-pixel coverage for the clipped tract on that date.
-2. **Check recurrence and context.** Switch the layer to **Recurring hotspots**. Tract 5702.03
-   appears in the hottest fifth on all three qualifying pilot dates. Open its observation
-   history to see when readings were taken. In its profile, compare NDVI against the citywide
-   distribution and review the independent land-cover estimates (1.4% mapped canopy and
-   79.3% mapped impervious cover). Use **Environmental relationships** to see how the measured
-   tracts vary on the selected date.
-3. **Compare measured peers.** Keep August 29 selected. Use **Compare this tract**, then
-   **Find observed peers → Less mapped impervious cover**. Select tract 5703.05 for slot B.
-   It measured 46.4°C, and has about 70.3% mapped impervious cover. Both map markers remain
-   visible at city extent. The comparison suggests field questions about shade and hard
-   surfaces. Other differences between the tracts can influence their temperatures.
-4. **Rank and export.** Open **Shortlist → Screening settings** and set **Maximum tracts to investigate** to 3.
-   With the defaults the order is 5706.03, 5702.03, and 5713.00. To favor repeat heat, set
-   **Heat weight (%)** to 90 and **Current heat share of heat weight (%)** to 30. Those settings
-   allocate 27% to current heat, 63% to recurrence, and 10% to low NDVI. Tract 5702.03 moves
-   to first. Select that row, open **Why this rank**, and download the CSV for the team.
-5. **Explain uncertainty.** Choose July 12 and search for tract 5775.04 to show what a missing
-   observation looks like. Open **Data & methods** to explain the separate model layers and
-   the nine-date research. The candidate linear model reached 2.23°C mean absolute error
-   and captured 129 of 196 hot slots in the joint area/year holdout. For previously measured
-   tracts, the simpler history rule identified more hot slots in the 2024 forward test.
+1. **Find historically hotter tracts.** Start CoolBlocks with `make app`. The default
+   **Historical relative heat** layer covers 51 sampled dates from the summers of 2022–2026.
+   Select **Census tract 5702.04** from the map or list. Its observed surfaces averaged
+   **2.6°C above the same-date city mean**. The tract had readings on **48 of the 51 dates**
+   and was in the hottest fifth on 45 readings, or **94%** with equal summer weighting.
+2. **Inspect context.** Switch to **Recurring hotspots** to see where heat recurred.
+   The selected tract's profile reports **4.7% mapped tree canopy** and **65.9% mapped
+   impervious cover** from 2023. Open **Coastal distance and community vulnerability**
+   for the 2022 national SVI context. Open **Seasonal summaries and individual readings**
+   to see the number of dates each summer and the gaps in usable readings.
+3. **Compare a candidate.** Use **Compare this tract** with **Census tract 5440.02** as B.
+   The two tracts have **47 shared dates across five summers**. On comparable dates, tract A
+   was **1.3°C warmer** on average. The comparison includes both cover estimates. Consider
+   which surfaces, hours and street conditions to check during a visit. Tract differences
+   alone cannot identify a cooling intervention.
+4. **Rank and export.** Open **Shortlist → Screening settings**. Set **Maximum tracts to
+   investigate** to 3. The defaults allocate 49% to relative heat, 21% to recurrence and
+   30% to low canopy. The resulting shortlist is 5702.03, 5706.03 and 5705.02. For a
+   recurrence-heavy screen, change **Heat weight** to 90 and **Relative heat share of heat
+   weight** to 30. This puts 27% on relative heat, 63% on recurrence and 10% on canopy.
+   The revised order is 5702.03, 5705.02 and 5702.04. Select a result, open **Why this rank**,
+   and download the CSV with the team's settings and observation coverage.
+5. **Explain evidence.** Open **Data & methods → Historical model evaluation**. The best
+   joint area/year temperature estimate averaged 2.21°C absolute error. The measured
+   history rule identified 137 of 173 daily hot slots in the 2026 forward test and ranked
+   21 of that summer's 22 hottest relative-heat tracts in its shortlist. Visit **2023 pilot
+   dates** for original daily layers and measured-peer comparisons.
 
-Tract signals describe ground and roof surfaces during individual satellite overpasses. The
-shortlist supports outreach, field visits, or placement of complementary measurements. It does
-not directly measure pedestrian exposure, predict benefits from an intervention, or allocate funds.
-The three pilot observations cannot establish persistent long-term patterns. Use updated local
-data and field knowledge to establish exposure, local feasibility, and priorities.
+The shortlist is a starting point for field visits and outreach. These observations describe ground
+and rooftop surfaces during satellite overpasses. They do not measure pedestrian exposure,
+select infrastructure investments, or estimate the effect of changing cover.
 
-For a next validation step, ask planners to complete this walkthrough with a real field-visit
-decision. Separately, collect new overpasses and independent measurements for low-coverage
-areas before considering temperature estimates there. If intervention analysis is needed,
-record and validate real cover changes with suitable comparison sites.
-
-- [Archive and provenance](ENVIRONMENT.md)
-- [Model evaluation and reproducibility](MODEL-EVALUATION.md)
-- [Observed peer rules and evidence for revisiting scenarios](SCENARIOS.md)
+[Historical archive and coverage](HISTORICAL-DATA.md) ·
+[Aggregate methods and sensitivity](../../analysis/historical_heat/README.md) ·
+[Historical model evaluation](HISTORICAL-MODELS.md)

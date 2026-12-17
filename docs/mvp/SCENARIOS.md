@@ -61,3 +61,8 @@ combinations are observed or physically possible, and test predictions on held-o
 times with uncertainty estimates and an explicit out-of-support rule. A causal intervention
 claim would require a credible comparison design that addresses other concurrent changes.
 See the [archive provenance](ENVIRONMENT.md) and [retrospective model evaluation](MODEL-EVALUATION.md).
+
+The 2022–2026 historical evaluation adds 42 qualifying dates beyond the earlier nine-date
+research and retains the fixed 2023 canopy and impervious maps. It improves the observed heat
+reference for comparisons. The additional scenes cannot validate the temperature response
+to an intervention. [Historical model findings](HISTORICAL-MODELS.md)

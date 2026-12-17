@@ -565,7 +565,8 @@ def show_shortlist(ranked, names, selected, day, period=None, count=None):
     historical = period is not None
     criteria = HISTORICAL_CRITERIA if historical else CRITERIA
     st.subheader("Screen neighborhoods")
-    st.caption("Build an exploratory list for field investigation. Investment decisions need "
+    st.caption("Rank tracts for field investigation using the weights you choose." if historical else
+               "Build an exploratory list for field investigation. Investment decisions need "
                "additional evidence about exposure, vulnerability, and feasibility.")
     shortlist_controls(historical)
     picks = shortlist(ranked, st.session_state.shortlist_size)
@@ -573,10 +574,12 @@ def show_shortlist(ranked, names, selected, day, period=None, count=None):
     st.caption(f"{len(picks)} shortlisted · {eligible} ranked · {len(ranked) - eligible} unranked "
                "for missing weighted criteria")
     if selected:
-        st.markdown(f"**{names[selected]}**")
         chosen = ranked.set_index("unit_id").reindex([selected]).iloc[0]
+        if not historical or pd.isna(chosen[SCORE]):
+            st.markdown(f"**{names[selected]}**")
         if pd.notna(chosen[SCORE]):
-            st.write(f"Rank **{chosen[RANK]}** · **{chosen[SCORE]:.1f}** out of 100")
+            prefix = f"**{names[selected]}** · " if historical else ""
+            st.write(f"{prefix}Rank **{chosen[RANK]}** · **{chosen[SCORE]:.1f}** out of 100")
             with st.expander("Why this rank"):
                 values = ({
                     RELATIVE: format_measure(chosen[RELATIVE], "+.1f", " °C"),
@@ -606,7 +609,8 @@ def show_shortlist(ranked, names, selected, day, period=None, count=None):
             st.info(f"Unranked. Missing {chosen.missing_criteria}.")
         st.button("Open tract profile", on_click=open_panel, args=("Tract",))
     if not picks.empty:
-        with st.container(height=255, border=False):
+        height = "content" if historical and len(picks) <= 5 else 255
+        with st.container(height=height, border=False, gap=None if historical else "small"):
             for _, row in picks.iterrows():
                 unit = row.unit_id
                 st.button(f"{row[RANK]} · {names[unit]} · {row[SCORE]:.1f}",
@@ -618,7 +622,8 @@ def show_shortlist(ranked, names, selected, day, period=None, count=None):
         )
         st.download_button("Download shortlist (CSV)", export.to_csv(index=False),
                            ("coolblocks_historical_shortlist.csv" if historical else
-                            f"coolblocks_shortlist_{day}.csv"), "text/csv", key="download_shortlist")
+                            f"coolblocks_shortlist_{day}.csv"), "text/csv", key="download_shortlist",
+                           on_click="ignore")
     with st.expander("How screening works"):
         criteria_text = ("mean relative surface heat and the hottest-fifth frequency. The rest "
                          "of the weight goes to low mapped canopy." if historical else
@@ -627,6 +632,8 @@ def show_shortlist(ranked, names, selected, day, period=None, count=None):
         st.caption(f"The heat weight is shared by {criteria_text} Each active measure is scaled to "
                    "0–1 among eligible tracts and multiplied by its weight. A constant measure "
                    "contributes zero points. GEOID breaks ties at the shortlist limit.")
+        if historical:
+            st.caption("Final investments need evidence about exposure, vulnerability and feasibility.")
 
 
 def show_archive_context(archive, selected, day):

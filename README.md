@@ -1,109 +1,69 @@
-# CoolBlocks: Long Beach land surface temperature
+# CoolBlocks · Long Beach surface heat
 
-CoolBlocks helps planning teams investigate measured surface heat in Long Beach, compare
-Census tracts, and build a shortlist for field visits. The app pairs Landsat observations
-with mapped environmental context and provides separate access to evaluated model estimates.
+CoolBlocks helps planning teams find neighborhoods with relatively hot surfaces, investigate
+environmental context, compare candidates and build a field-visit shortlist. The historical map
+uses **5,608 measured tract observations across 51 June–September dates from 2022 through 2026**.
+The study area has 114 city-clipped Census tracts.
 
-The primary map uses **338 tract/date observations across 114 city-clipped Census tracts**
-on July 12, August 5, and August 29, 2023. Census tracts are neighborhood proxies, not named
-neighborhoods. Surface temperature is **not air temperature, heat index, or personal exposure**.
+## Run the bundled demo
 
-## A. Run the included demonstration
-
-Use Python **3.11 or newer** (verified on Linux with Python 3.12). From a terminal:
+Use Python 3.11+ (verified on Python 3.12). From a terminal:
 
 ```bash
 git clone --branch analysis/environmental-audit https://github.com/okfrisbee/coolblocks.git
 cd coolblocks
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
-python -m streamlit run app/streamlit_app.py
+make setup
+make app
 ```
 
-Open the local URL printed by Streamlit, normally `http://localhost:8501`.
-No Landsat download, model training, account, or API key is needed to run this demonstration.
-Dependency installation needs Internet access; browser map tiles and map JavaScript/CSS also load
-from external services. This is not a fully offline browser application.
+Open the local URL printed by Streamlit, normally `http://localhost:8501`. The app starts on
+bundled real data and requires no imagery download, retraining or API key. Installation and the
+map's browser assets use the network. The data and analysis files are local.
 
-If you already cloned the repository, the Make equivalent is `make setup` followed by `make app`.
-The Makefile uses `.venv/bin/python`, so activation is optional. On Windows, use
-`py -3 -m venv .venv`, activate with `.venv\Scripts\Activate.ps1` in PowerShell, then use the
-same `python -m pip` and `python -m streamlit` commands. Conda is optional: `make setup-conda`,
-`conda activate coolblocks`, then `make app PYTHON=python`.
+Without Make, create and activate a virtual environment, run `python -m pip install -e .`,
+then `python -m streamlit run app/streamlit_app.py`. On Windows the PowerShell activation
+command is `.venv\Scripts\Activate.ps1`.
 
-### What is included
+## Investigate historical heat
 
-The demo uses the existing application and its normal file paths:
+- **Identify tracts.** Start with **Historical relative heat** to see average surface heat
+  above or below the same-date city mean. Switch to **Recurring hotspots** for the share of
+  qualifying observations in the hottest fifth. Other layers show mapped 2023 canopy and
+  impervious cover and 2022 national CDC/ATSDR SVI.
+- **Inspect and compare.** Select a tract for heat, observation counts and environmental
+  context. Open **Seasonal summaries and individual readings** for date-level detail. In
+  **Compare**, both tracts use the shared readings that qualify under the same seasonal
+  coverage rules. On phones, **Go to tract panel** and **Back to map controls** link the two
+  parts of the stacked workspace.
+- **Rank and export.** In **Shortlist**, set the number of tracts you can investigate and
+  adjust the weights. One heat budget is split between historical relative heat and
+  recurrence. The remainder goes to low mapped canopy. Expand **Why this rank** for the
+  measured inputs and points, then download the CSV.
+- **Open pilot and model details.** **2023 pilot dates** retains the existing date maps,
+  observed-peer comparisons and spatially held-out prediction layers. **Data & methods**
+  explains coverage, offers a historical summary CSV and reports the separate study of
+  candidate models on held-out areas and years.
 
-| Included file | Purpose | Approximate size |
-|---|---|---:|
-| `data/processed/units.geojson` | 114 real Census tracts clipped to Long Beach | 64 KB |
-| `results/predictions.parquet` | 338 observed/predicted tract-date rows and associated features | 32 KB |
-| `results/run_metadata.json` | Source provenance, configuration, package versions, metrics, fold audit | 28 KB |
+Read the [field-investigation demo](docs/mvp/DEMO.md) for a three-tract example, and
+[Scientific and product limitations](docs/limitations.md) for the proper interpretation.
 
-These are actual outputs of `make data features train`, not fabricated sample data. The two small
-boundary/prediction files are explicitly included in Git; there is no duplicate demo dataset or
-separate demo application. Published CSV evaluation outputs are also included. Raw imagery,
-intermediate features, and the serialized model remain local and are recreated by the full workflow.
+## Reproduce the historical archive and analysis
 
-Follow the [field-investigation demo](docs/mvp/DEMO.md) to build and export a three-tract shortlist.
+```bash
+make history
+.venv/bin/python analysis/historical_heat/run.py
+.venv/bin/python -m coolblocks.evaluation.historical_models
+make test lint eval
+```
 
-### Investigate a neighborhood
+`make history` is the only step above that needs satellite access on a cold cache. It uses
+the pinned candidate catalog and crops seven bands to the city window. The other analyses
+read bundled tract tables. All model outputs remain separate from the canonical pilot.
+[Archive, coverage and sources](docs/mvp/HISTORICAL-DATA.md) ·
+[Historical aggregation and sensitivity checks](analysis/historical_heat/README.md) ·
+[Expanded model evaluation](docs/mvp/HISTORICAL-MODELS.md)
 
-1. Start at **Observed surface temperature** and choose **Aug 29, 2023**. Use the **Hotspots**
-   list beside the map, or switch to **Difference from city mean** to see how far each tract
-   differs from the mean of all tracts measured that day. **Fit to city** restores the initial extent.
-2. Click the map, choose a ranked tract, or use **Find tract** to select **Census tract 5702.03**. Its observed
-   surface temperature was **48.2°C**, about **2.9°C above the citywide mean** and at the
-   **95th percentile**. The environmental profile shows its vegetation signal (NDVI) at the
-   **8th percentile**. The tract qualified for the hottest fifth on **3 of 3** observed dates.
-3. Use **Compare this tract** and choose **Census tract 5440.02** as Tract B. The map marks both
-   tracts, and the panel compares temperature, coverage, and environmental percentiles.
-   Expand **Citywide environmental reference** for the same-date city distribution.
-   Open **Find observed peers** to find measured tracts with more mapped canopy or less
-   mapped impervious cover. Selecting a result fills Tract B.
-4. Switch to **Recurring hotspots** for hot-date counts across all three overpasses. The
-   **Hotspots** panel and **Observation history** show the available-date counts. Changing the
-   profile date retains the tract and comparison selections. Missing readings are shown
-   as unavailable and enter neither the hot-date total nor the available-date total.
-5. In **Tract**, open **Environmental relationships** to see measured tracts on the selected date.
-   **Data & methods** contains evaluation, coverage notes, and the date's CSV. Model layers are
-   labeled separately in **Layer**. Tract and comparison panels also retain model estimates.
-
-On a phone the map and active panel stack. Use **Go to tract panel** and **Back to map controls**
-to move between them. The [workspace implementation notes](docs/ux-review/IMPLEMENTATION.md)
-include browser screenshots and validation details.
-
-### Build a field-investigation shortlist
-
-Open **Shortlist** to rank tracts by the selected date's observed heat, repeat hot dates, and the
-lower vegetation signal (NDVI). Under **Screening settings**, adjust the total heat weight and
-split it between the selected date and recurrence. The remaining weight goes to vegetation.
-That split uses one heat budget and one vegetation measure.
-
-Set the number of tracts you can investigate. Select a result to highlight it on the map and see
-its measured inputs, per-criterion points, and available dates. The CSV exports the selected
-shortlist with its weights, scores, and observations. Missing inputs exclude a tract when the
-corresponding criterion has a positive weight. Recurrence uses hot dates divided by dates with
-qualifying observations. Rankings are relative to the eligible tracts and current settings.
-Use them to screen candidates for follow-up. Infrastructure decisions need evidence about
-exposure, vulnerability, and feasibility.
-
-Each measured tract has equal weight in the same-date city mean and distributions. Percentiles
-use the midpoint of each tract's rank, averaging ties. The hottest fifth includes the top 20%
-of measured tracts, rounded down, with Census GEOID breaking ties at the cutoff.
-
-Spectral signals give environmental context. Tree canopy, paved area, water availability and
-air temperature require other measurements. The three summer snapshots can flag tracts for
-follow-up. A long-term heat pattern needs more observations, and a causal cooling estimate
-needs independent validation. See the [data and model audit](analysis/environmental_audit/FINDINGS.md)
-and [relationship analysis](analysis/environmental_audit/RELATIONSHIPS.md) for the evidence.
-
-Error in the app/download is **predicted minus observed**. Evaluation CSVs instead label their
-signed residual as **observed minus predicted**; MAE and RMSE are unaffected by that sign convention.
-
-## B. Reproduce the ML experiment
+## Reproduce the 2023 pilot ML experiment
 
 After installation, run these commands **from the repository root**, in order:
 
@@ -149,27 +109,15 @@ audits. It exercises date and map selection, simulated tract clicks, missing obs
 comparison, and environmental indicator selection. These checks run on a clean checkout
 without imagery downloads. Small artificial fixtures test software behavior only.
 
-## Submission verification
+## Verification
 
-Verified on Linux with Python 3.12.3 in a fresh virtual environment from tracked files:
+Final clean-install and browser evidence is recorded in [PROGRESS.md](PROGRESS.md).
+See the [historical workspace](docs/mvp/history-workspace.jpg),
+[tract comparison](docs/mvp/history-compare.jpg), [shortlist](docs/mvp/history-shortlist.jpg),
+and [phone map](docs/mvp/history-mobile.jpg).
+The walkthrough was an implementation review without stakeholder sessions.
 
-- `make setup` and `pip check` succeeded. The app started on bundled data and its health
-  endpoint returned HTTP 200.
-- `make test lint eval` passed. All 60 tests passed, and `make eval` reproduced the
-  pilot model's reported held-out scores.
-- The supplemental data archive regenerated byte-for-byte from its verified source cache.
-  The nine-date model evaluation regenerated identical result CSVs in both environments.
-  The clean environment recorded its newer scikit-learn version in the run manifest.
-- A live Chromium review checked desktop and 390 px / 320 px widths, tract selection,
-  comparison, recurrence, shortlist export, and the map overlay when base tiles were blocked.
-  See the [desktop workspace](docs/mvp/workspace.jpg), [observed peers](docs/mvp/observed-peers.jpg),
-  and [phone map](docs/mvp/mobile.jpg). This was an implementation walkthrough without stakeholder sessions.
-
-The tests emit a deprecation warning from the planetary-computer dependency. The browser still
-needs access to external resources for the basemap and map components. The application itself
-uses the bundled tables without fetching Landsat imagery.
-
-## How it works
+## How the canonical pilot pipeline works
 
 ```mermaid
 flowchart LR
@@ -213,7 +161,7 @@ constructors, metrics, and spatial splitting. Supplemental land cover, SVI and w
 separate research and context tables. The app's screening score uses observed heat, recurrence
 and NDVI. See [supplemental data and research](#supplemental-data-and-research).
 
-## Verified results
+## Verified pilot model results
 
 Five-fold spatial validation; mean ± sample standard deviation across folds:
 
@@ -269,12 +217,12 @@ See the [data sheet](docs/data_sheet.md), [model card](docs/model_card.md),
 
 Kevin Luu, Fristine Sok, Eric Lee, Yasasvi Kotagiri
 
-## Supplemental data and research
+## Earlier supplemental research
 
 The app includes 2023 mapped canopy and impervious-cover estimates, coastal context, and
 airport weather matched before the overpass. Open a tract's observation history to see
-additional summer 2022 and 2024 readings. These supplemental scenes do not change the three
-2023 dates used by the main map and recurrence screening. See the
+additional summer 2022 and 2024 readings in the 2023 pilot workspace. The separate historical
+archive now drives the default map and screening. See the
 [environment archive and reproduction instructions](docs/mvp/ENVIRONMENT.md).
 
 The [retrospective model evaluation](docs/mvp/MODEL-EVALUATION.md) compares area, year, and joint

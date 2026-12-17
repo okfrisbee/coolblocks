@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from coolblocks.data.download import sha256
 from coolblocks.environmental import TEMPERATURE
@@ -50,3 +51,15 @@ def test_released_results_match_inputs_and_rank_strongest_product_baseline():
     assert scores.loc[("joint", "physical_weather_linear"), "mae"] < scores.loc[("joint", "spectral_linear"), "mae"]
     forward = scores.loc["forward_2026"]
     assert forward.at["past_hot_frequency_rule", "capture_pct"] > forward.at["combined_forest", "capture_pct"]
+
+
+def test_seasonal_centering_does_not_give_constant_scores_artificial_ranks():
+    rows = pd.DataFrame([
+        {"date": f"2026-07-{day:02}", "unit_id": str(tract), TEMPERATURE: 30 + tract,
+         "estimate": .1 * day, "protocol": "year", "model": "airport", "year": 2026,
+         "predicts_celsius": True}
+        for day in range(1, 6) for tract in range(10) if tract != day
+    ])
+    result = models.seasonal_ranking(rows).iloc[0]
+    assert result.hits == pytest.approx(2 * 2 / 10)
+    assert pd.isna(result.spearman)

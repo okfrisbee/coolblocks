@@ -103,6 +103,27 @@ fs.mkdirSync(output, { recursive: true });
   assert.ok(csv[0].includes("mean_relative_lst_c_points"));
   assert.ok(csv[0].includes("city_observation_dates"));
   assert.ok(csv[1].includes("June–September 2022–2026"));
+  assert.ok(csv[1].startsWith("06037570203,"));
+  await page.getByText("Screening settings", { exact: true }).click();
+  await page.locator('input[type="range"][aria-label="Heat weight (%)"]').press("End");
+  await page.locator('input[type="range"][aria-label="Relative heat share of heat weight (%)"]').press("Home");
+  await page.getByText("100.0", { exact: true }).waitFor();
+  await page.getByText("Screening settings", { exact: true }).click();
+  const reweighted = page.waitForEvent("download");
+  await byName("button", "Download shortlist (CSV)").click();
+  const [header, first] = fs.readFileSync(await (await reweighted).path(), "utf8").split("\n");
+  const recurrence = header.split(",").indexOf("hot_fraction_weight_pct");
+  assert.ok(recurrence >= 0);
+  assert.equal(Number(first.split(",")[recurrence]), 100);
+  await page.getByText("Tract", { exact: true }).click();
+  await pick("Find tract", "Census tract 5775.04 · 06037577504");
+  await byName("heading", "Census tract 5775.04").waitFor();
+  await page.getByText("Measured on 21 of 51 city dates.", { exact: false }).waitFor();
+  await page.getByText("Compare this tract", { exact: true }).click();
+  await page.getByText("shared observation dates", { exact: false }).waitFor();
+  await frame.getByRole("button", { name: "Fit to city", exact: true }).click();
+  await page.waitForTimeout(500);
+  const methodsView = await mapState();
   await byName("button", "Data & methods").click();
   await byName("heading", "Data & methods").waitFor();
   await page.getByText("Historical model evaluation", { exact: true }).click();
@@ -112,9 +133,10 @@ fs.mkdirSync(output, { recursive: true });
   await page.getByText("Model diagnostics and evaluation", { exact: true }).waitFor();
   await byName("combobox", "Observation date").waitFor();
   await byName("button", "Historical heat").click();
-  await byName("heading", "Screen neighborhoods").waitFor();
-  assert.deepEqual(await mapState(), view);
+  await byName("heading", "Compare tracts").waitFor();
+  assert.deepEqual(await mapState(), methodsView);
   assert.deepEqual(jsErrors, []);
+  await page.close();
 
   for (const width of [390, 320]) {
     const phone = await browser.newPage({ viewport: { width, height: 850 }, ignoreHTTPSErrors });
@@ -130,8 +152,15 @@ fs.mkdirSync(output, { recursive: true });
     await phone.getByRole("link", { name: "Go to tract panel", exact: true }).click();
     const firstTract = phone.getByRole("button", { name: "Census tract 5702.04 · +2.6 °C", exact: true });
     await firstTract.scrollIntoViewIfNeeded();
+    // Wait for the anchored scroll to settle before interacting with the stacked side panel.
+    await phone.waitForTimeout(450);
     await firstTract.click();
-    await phone.getByRole("heading", { name: "Census tract 5702.04", exact: true }).waitFor();
+    try {
+      await phone.getByRole("heading", { name: "Census tract 5702.04", exact: true }).waitFor();
+    } catch (error) {
+      await phone.screenshot({ path: path.join(output, `history-mobile-${width}-failure.jpg`), quality: 87 });
+      throw error;
+    }
     await phone.getByRole("link", { name: "Back to map controls", exact: true }).click();
     assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), width);
     await phone.close();

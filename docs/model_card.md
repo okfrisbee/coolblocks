@@ -1,4 +1,4 @@
-# Model card
+# 2023 pilot model card
 
 ## Task and intended use
 
@@ -57,4 +57,13 @@ against satellite retrievals, not against independent physical truth.
 The app displays observations or spatially held-out estimates. `results/predictions.parquet` also
 contains final-model `fitted_in_sample` predictions; these are never used as accuracy evidence.
 No uncertainty intervals, demographic error analysis, or fairness claims are available. Generalization
-beyond these selected dates and Long Beach is untested. Read the [limitations](limitations.md).
+for this fitted model outside the three pilot dates and Long Beach remains unvalidated. Read the [limitations](limitations.md).
+
+
+## Separate historical evaluation
+
+The expanded retrospective study uses 50 weather-matched dates from 2022–2026, with held-out
+areas and years. The strongest joint temperature estimate averaged 2.21°C absolute error. For
+previously measured tracts, observed history outperformed the model candidates at identifying
+the hottest tracts in the 2026 forward check. The study did not replace the pilot model.
+[Historical model methods and results](mvp/HISTORICAL-MODELS.md)
