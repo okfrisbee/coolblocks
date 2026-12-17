@@ -91,3 +91,10 @@
 - All 114 tracts qualified. Median availability was 50/51 dates, with a range of 21–51. Alternative date weighting and removing the hottest six dates retained all 20 of each top group. Requiring 90% of city tracts retained 18 of the 20 relative-heat leaders and all 20 recurrence leaders. Individual recurrence ranks moved by up to 28 places, so fine ordering remains sensitive.
 - Replayed the [indicator tables and sensitivity checks](analysis/historical_heat/README.md) byte-for-byte and tested unequal seasons, missing dates, and shared-date comparisons.
 - Next milestone — finish verifying the historical workspace and legacy pilot mode, then record the product increment.
+
+### 1.9.3 · Historical planning workspace validated
+
+- Historical relative heat is the default map. Alternate layers cover recurrence, mapped canopy, impervious cover and 2022 national SVI. Profiles show counts, percentile, covered summers, mapped cover, seasonal summaries and a chart of individual readings. The adjacent Compare panel uses only shared observation dates with their original citywide references.
+- Reused one Leaflet map and the existing scoring functions. Historical screening splits one heat budget between relative heat and recurrence, uses low mapped canopy as the single vegetation criterion and exports a date-independent shortlist with weights, points and coverage. The existing date selector, observed peers and diagnostic layers remain available under 2023 pilot dates.
+- Chromium exercised the historical workflow, preserved the map viewport across selection and layers, exported a three-tract shortlist, and passed the 390 px and 320 px phone navigation and blocked-tile checks. The full pilot Chromium replay also passed. Inspection prompted compact comparison coverage copy, header alignment and enough phone top spacing for the title. All 65 automated tests and lint passed.
+- Next milestone — reconcile the held-out model results with seasonal and within-band ranking baselines, verify split isolation and decide what to expose.

@@ -19,6 +19,15 @@ from coolblocks.environmental import (
     hotspot_recurrence,
     tract_context,
 )
+from coolblocks.history import (
+    FREQUENCY,
+    PERCENTILE,
+    RELATIVE,
+    annual_history,
+    balanced_history,
+    history_context,
+    paired_history,
+)
 from coolblocks.observed_peers import (
     CANOPY,
     COAST_TOLERANCE_KM,
@@ -28,7 +37,15 @@ from coolblocks.observed_peers import (
     measured_profiles,
     observed_peers,
 )
-from coolblocks.prioritization.screening import CRITERIA, RANK, SCORE, screen_tracts, shortlist
+from coolblocks.prioritization.screening import (
+    CRITERIA,
+    HISTORICAL_CRITERIA,
+    RANK,
+    SCORE,
+    screen_history,
+    screen_tracts,
+    shortlist,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = [
@@ -41,6 +58,7 @@ ARCHIVE = {
     "weather": ROOT / "data/environment/overpass_weather.csv",
     "history": ROOT / "data/environment/additional_observations.csv",
     "ml_scores": ROOT / "results/environment-ml/scores.csv",
+    "observations": ROOT / "data/historical/observations.csv",
 }
 NO_DATA = "#a5afaa"
 PREDICTION = "oof_predicted_lst_celsius"
@@ -56,6 +74,14 @@ VIEWS = {
     "Screening score": SCORE,
     "Model · Predicted surface temperature": PREDICTION,
     "Model · Prediction error": ERROR,
+}
+HISTORY_VIEWS = {
+    "Historical relative heat": RELATIVE,
+    "Recurring hotspots": FREQUENCY,
+    "Tree canopy coverage": CANOPY,
+    "Impervious surface coverage": IMPERVIOUS,
+    "Community vulnerability (SVI)": "svi_us_rank",
+    "Screening score": SCORE,
 }
 INDEX_LABELS = {
     "ndvi": "Vegetation signal (NDVI)",
@@ -81,6 +107,13 @@ def load_outputs(stamps):
         for name, path in ARCHIVE.items() if path.is_file()
     }
     return units, predictions, json.loads(REQUIRED[2].read_text()), archive
+
+
+@st.cache_data
+def load_history(observations):
+    context = history_context(observations)
+    annual = annual_history(context)
+    return context, annual, balanced_history(annual)
 
 
 def build_map(units):
@@ -147,11 +180,26 @@ def map_scale(predictions, field, date_count):
         colors = ["#ecf2e9", "#abd3bc", "#5c9f85", "#28664e"]
         return (list(range(1, date_count + 1)), colors, [str(n) for n in range(date_count + 1)],
                 "Dates in hottest fifth")
-    if field in (CITY_DELTA, ERROR):
-        title = ("Difference from city mean (°C)" if field == CITY_DELTA
-                 else "Prediction minus observation (°C)")
+    if field == FREQUENCY:
+        return ([.10, .25, .5, .75], ["#f5eee5", "#f3ceb0", "#e39c73", "#c66243", "#943720"],
+                ["<10%", "10–<25%", "25–<50%", "50–<75%", "≥75%"], "Share of dates in hottest fifth")
+    if field == CANOPY:
+        return ([2, 5, 8, 11], ["#edf1e9", "#cee0c4", "#9fc498", "#689d69", "#316642"],
+                ["<2%", "2–<5%", "5–<8%", "8–<11%", "≥11%"], "Mapped canopy · 2023")
+    if field == IMPERVIOUS:
+        return ([20, 40, 60, 80], ["#ede9e2", "#d8cbbf", "#bfa593", "#9c765f", "#724d3b"],
+                ["<20%", "20–<40%", "40–<60%", "60–<80%", "≥80%"], "Mapped impervious cover · 2023")
+    if field == "svi_us_rank":
+        return ([.2, .4, .6, .8], ["#f1eaf3", "#dcd0e3", "#c0a8d0", "#a57ab2", "#734783"],
+                ["<0.2", "0.2–<0.4", "0.4–<0.6", "0.6–<0.8", "≥0.8"], "National SVI rank · 2022")
+    if field in (CITY_DELTA, ERROR, RELATIVE):
+        title = {CITY_DELTA: "Difference from city mean (°C)",
+                 RELATIVE: "Historical difference from city mean (°C)",
+                 ERROR: "Prediction minus observation (°C)"}[field]
         extent = max(float(predictions[field].abs().max()), 0.1)
-        cuts = [extent * part for part in (-0.6, -0.2, 0.2, 0.6)]
+        cuts = [-2., -.5, .5, 2.] if field == RELATIVE else [
+            extent * part for part in (-0.6, -0.2, 0.2, 0.6)
+        ]
         colors = ["#37748a", "#9fc4ca", "#f1eee2", "#e9a167", "#a63f2c"]
         labels = [f"<{cuts[0]:+.1f}", f"{cuts[0]:+.1f}–<{cuts[1]:+.1f}",
                   f"{cuts[1]:+.1f}–<{cuts[2]:+.1f}", f"{cuts[2]:+.1f}–<{cuts[3]:+.1f}",
@@ -183,9 +231,9 @@ def thematic_layer(mapped, field, scale, selected, pair):
             for score, rank in zip(mapped[SCORE], mapped[RANK], strict=True)
         ]
     else:
-        features["value"] = mapped[field].map(
-            lambda value: f"{value:.1f} °C" if pd.notna(value) else "No qualifying observation"
-        )
+        fmt, suffix = {CANOPY: (".1f", "%"), IMPERVIOUS: (".1f", "%"), FREQUENCY: (".0%", ""),
+                       "svi_us_rank": (".2f", ""), RELATIVE: ("+.1f", " °C")}.get(field, (".1f", " °C"))
+        features["value"] = mapped[field].map(lambda value: format_measure(value, fmt, suffix))
     group = folium.FeatureGroup(name="Tracts")
     folium.GeoJson(
         features.to_json(),
@@ -388,6 +436,16 @@ def set_layer(view):
     st.session_state.map_view = view
 
 
+def change_mode(daily):
+    st.session_state.daily_mode = daily
+    st.session_state.show_methods = False
+
+
+def open_pilot_methods():
+    change_mode(True)
+    st.session_state.show_methods = True
+
+
 def open_panel(panel):
     st.session_state.active_panel = panel
     st.session_state.show_methods = False
@@ -397,7 +455,8 @@ def select_panel():
     panel = st.session_state.planning_panel
     open_panel(panel)
     if panel == "Shortlist":
-        set_layer("Screening score")
+        key = "history_layer" if historical_mode else "map_view"
+        st.session_state[key] = "Screening score"
 
 
 def choose_tract(unit, recenter=False, focus=False):
@@ -484,11 +543,12 @@ def show_hotspots(ranking, recurring, date_count):
         st.caption("The hottest fifth is the highest-temperature 20% of measured tracts, rounded down.")
 
 
-def shortlist_controls():
+def shortlist_controls(historical=False):
     with st.expander("Screening settings"):
         for key, label, help_text in [
             ("heat_weight", "Heat weight (%)", "Vegetation deficit receives the remaining weight."),
-            ("current_heat_share", "Current heat share of heat weight (%)",
+            ("current_heat_share",
+             "Relative heat share of heat weight (%)" if historical else "Current heat share of heat weight (%)",
              "Hotspot recurrence receives the remaining heat weight."),
             ("shortlist_size", "Maximum tracts to investigate", "The exported list uses this limit."),
         ]:
@@ -500,11 +560,13 @@ def shortlist_controls():
                           {key: st.session_state[widget]}))
 
 
-def show_shortlist(ranked, names, selected, day):
+def show_shortlist(ranked, names, selected, day, period=None, count=None):
+    historical = period is not None
+    criteria = HISTORICAL_CRITERIA if historical else CRITERIA
     st.subheader("Screen neighborhoods")
     st.caption("Build an exploratory list for field investigation. Investment decisions need "
                "additional evidence about exposure, vulnerability, and feasibility.")
-    shortlist_controls()
+    shortlist_controls(historical)
     picks = shortlist(ranked, st.session_state.shortlist_size)
     eligible = ranked[RANK].notna().sum()
     st.caption(f"{len(picks)} shortlisted · {eligible} ranked · {len(ranked) - eligible} unranked "
@@ -512,25 +574,33 @@ def show_shortlist(ranked, names, selected, day):
     if selected:
         st.markdown(f"**{names[selected]}**")
         chosen = ranked.set_index("unit_id").reindex([selected]).iloc[0]
-        if pd.isna(chosen.dates_observed):
-            st.info("Unranked. No qualifying observations for this tract.")
-        elif pd.notna(chosen[SCORE]):
+        if pd.notna(chosen[SCORE]):
             st.write(f"Rank **{chosen[RANK]}** · **{chosen[SCORE]:.1f}** out of 100")
             with st.expander("Why this rank"):
-                values = {
+                values = ({
+                    RELATIVE: format_measure(chosen[RELATIVE], "+.1f", " °C"),
+                    FREQUENCY: format_measure(chosen[FREQUENCY], ".0%"),
+                    "vegetation_deficit": format_measure(chosen.canopy_pct, ".1f", "% canopy"),
+                } if historical else {
                     TEMPERATURE: format_measure(chosen[TEMPERATURE], ".1f", " °C"),
                     "recurrence_fraction": (f"{chosen.dates_in_hottest_fifth:.0f} of "
                                             f"{chosen.dates_observed:.0f} dates"),
                     "vegetation_deficit": format_measure(chosen.ndvi, ".3f", " NDVI"),
-                }
+                })
                 st.table(pd.DataFrame([
                     {"Criterion": label, "Observed": values[key],
                      "Points": f"{chosen[f'{key}_points']:.1f} / "
                                f"{chosen[f'{key}_weight_pct']:.1f}"}
-                    for key, label in CRITERIA.items()
+                    for key, label in criteria.items()
                 ]))
-                st.caption(f"Available dates · {chosen.dates_observed:.0f}. Pixel coverage on the "
-                           f"selected date · {format_measure(chosen.valid_fraction, '.1%')}.")
+                if historical:
+                    st.caption(f"Measured on {format_measure(chosen.dates_observed, '.0f')} of "
+                               f"{count} dates across the study period.")
+                else:
+                    st.caption(f"Available dates · {chosen.dates_observed:.0f}. Pixel coverage on the "
+                               f"selected date · {format_measure(chosen.valid_fraction, '.1%')}.")
+        elif pd.isna(chosen.dates_observed) and not historical:
+            st.info("Unranked. No qualifying observations for this tract.")
         else:
             st.info(f"Unranked. Missing {chosen.missing_criteria}.")
         st.button("Open tract profile", on_click=open_panel, args=("Tract",))
@@ -541,18 +611,21 @@ def show_shortlist(ranked, names, selected, day):
                 st.button(f"{row[RANK]} · {names[unit]} · {row[SCORE]:.1f}",
                           key=f"screen_{unit}", type="tertiary", width="stretch",
                           on_click=choose_tract, args=(unit, True, True))
-        export = picks.assign(date=day, tract=picks.unit_id.map(names)).drop(
+        period_columns = {"period": period, "city_observation_dates": count} if historical else {"date": day}
+        export = picks.assign(tract=picks.unit_id.map(names), **period_columns).drop(
             columns=["vegetation_deficit", "missing_criteria"]
         )
         st.download_button("Download shortlist (CSV)", export.to_csv(index=False),
-                           f"coolblocks_shortlist_{day}.csv", "text/csv", key="download_shortlist")
+                           ("coolblocks_historical_shortlist.csv" if historical else
+                            f"coolblocks_shortlist_{day}.csv"), "text/csv", key="download_shortlist")
     with st.expander("How screening works"):
-        st.caption("The heat budget is divided between measured heat today and the fraction of "
-                   "available dates in the hottest fifth. Low NDVI is the only vegetation signal "
-                   "in the score. Each active measure is scaled among eligible tracts to 0–1 and "
-                   "multiplied by its weight. A constant measure contributes zero points. "
-                   "Scores depend on the selected day and settings. GEOID breaks ties at the "
-                   "shortlist limit.")
+        criteria_text = ("mean relative surface heat and the hottest-fifth frequency. The rest "
+                         "of the weight goes to low mapped canopy." if historical else
+                         "measured heat today and the fraction of available dates in the hottest "
+                         "fifth. The rest of the weight goes to low NDVI.")
+        st.caption(f"The heat weight is shared by {criteria_text} Each active measure is scaled to "
+                   "0–1 among eligible tracts and multiplied by its weight. A constant measure "
+                   "contributes zero points. GEOID breaks ties at the shortlist limit.")
 
 
 def show_archive_context(archive, selected, day):
@@ -561,7 +634,7 @@ def show_archive_context(archive, selected, day):
         st.write(f"Mapped tree canopy **{format_measure(physical.canopy_pct, '.1f', '%')}** · "
                  f"Impervious surface **{format_measure(physical.impervious_pct, '.1f', '%')}**")
         st.caption("2023 NLCD estimates over the mapped land within this tract.")
-        with st.expander("Coastal and community context"):
+        with st.expander("Coastal distance and community vulnerability"):
             st.write("Distance from a tract land-interior point to mapped ocean or bay "
                      f"**{format_measure(physical.marine_distance_km, '.2f', ' km')}**")
             st.write(f"2022 CDC/ATSDR national SVI rank **{format_measure(physical.svi_us_rank, '.2f')}**")
@@ -629,13 +702,7 @@ def show_tract(tract, selected, rows, predictions, dates, day, date_text, archiv
 def show_comparison(by_id, pair, names, rows, date_text, context):
     st.subheader("Compare tracts")
     st.caption(f"{date_text} · {len(rows)} measured tracts in the city reference")
-    for label, unit in pair.items():
-        slot = label.lower()
-        st.session_state[f"comparison_{slot}"] = unit
-        other = pair["B" if label == "A" else "A"]
-        st.selectbox(f"Tract {label}", [key for key in names if key != other], index=None,
-                     placeholder="Choose a Census tract", format_func=names.get,
-                     key=f"comparison_{slot}", on_change=update_pair, args=(slot,))
+    comparison_pickers(pair, names)
     if pair["A"] is None:
         st.caption("Choose tract A to start. You can also select a tract on the map.")
         return
@@ -643,7 +710,21 @@ def show_comparison(by_id, pair, names, rows, date_text, context):
         show_observed_peers(context, pair, names, rows)
         st.caption("Choose tract B from the map, the picker, or the observed peers.")
         return
-    observations = by_id.loc[list(pair.values())].set_axis(["A", "B"])
+    comparison = by_id.loc[list(pair.values())].set_axis(["A", "B"])
+    show_pilot_comparison(comparison, pair, names, rows, context)
+
+
+def comparison_pickers(pair, names):
+    for label, unit in pair.items():
+        slot = label.lower()
+        st.session_state[f"comparison_{slot}"] = unit
+        other = pair["B" if label == "A" else "A"]
+        st.selectbox(f"Tract {label}", [key for key in names if key != other], index=None,
+                     placeholder="Choose a Census tract", format_func=names.get,
+                     key=f"comparison_{slot}", on_change=update_pair, args=(slot,))
+
+
+def show_pilot_comparison(observations, pair, names, rows, context):
     a, b = observations.loc["A"], observations.loc["B"]
     if pd.notna(a[TEMPERATURE]) and pd.notna(b[TEMPERATURE]):
         difference = a[TEMPERATURE] - b[TEMPERATURE]
@@ -712,6 +793,150 @@ def show_observed_peers(context, pair, names, rows):
                    "selected date. Other neighborhood differences can affect surface temperature.")
 
 
+def show_history_hotspots(mapped, field):
+    recurring = field == FREQUENCY
+    st.subheader("Recurring hotspots" if recurring else "Historically hotter tracts")
+    st.caption("Ranked by share of dates in the hottest fifth." if recurring else
+               "Ranked by how much warmer surfaces were than the same-date city average.")
+    metric = FREQUENCY if recurring else RELATIVE
+    ranked = mapped.loc[mapped[metric].notna()].sort_values(
+        [metric, "dates_in_summary", "unit_id"], ascending=[False, False, True]
+    )
+    if not recurring:
+        ranked = ranked.loc[ranked[metric].gt(0)]
+    if ranked.empty:
+        st.info("No tracts qualify for this ranking.")
+        return
+
+    def show_rows(items, key):
+        with st.container(key=key, gap=None):
+            for tract in items.itertuples():
+                value = (f"{tract.hot_fraction:.0%}" if recurring else
+                         f"{tract.mean_relative_lst_c:+.1f} °C")
+                st.button(f"{tract.name} · {value}", key=f"history_rank_{tract.unit_id}",
+                          width="stretch", type="tertiary", on_click=choose_tract,
+                          args=(tract.unit_id, True, True))
+
+    show_rows(ranked.head(6), "hotspot-list")
+    if len(ranked) > 6:
+        with st.expander(f"More tracts ({len(ranked) - 6})"), st.container(height=320, border=False):
+            show_rows(ranked.iloc[6:], "hotspot-more")
+    st.caption("Each qualifying summer gets equal weight.")
+
+
+def show_history_tract(tract, active, context, annual, archive):
+    if tract is None:
+        st.subheader("Select a tract")
+        st.caption("Use the map, the hotter-tract list, or Find tract.")
+        return
+    st.subheader(tract["name"])
+    total = context.date.nunique()
+    recorded = int(tract.dates_observed) if pd.notna(tract.dates_observed) else 0
+    if pd.notna(tract[RELATIVE]):
+        st.metric("Average difference from city mean", f"{tract[RELATIVE]:+.1f} °C")
+        st.write(f"**{tract[FREQUENCY]:.0%}** in the hottest fifth · "
+                 f"Average heat percentile **{tract[PERCENTILE]:.0f}**")
+        st.caption(f"{int(tract.hot_dates_in_summary)} hot dates among "
+                   f"{int(tract.dates_in_summary)} included readings across "
+                   f"{int(tract.years_in_summary)} qualifying summers. The percentage weights summers equally.")
+    else:
+        st.info("This tract has fewer than two qualifying summers for a historical heat summary.")
+    coverage = format_measure(tract.mean_pixel_coverage, ".0%")
+    st.caption(f"Measured on {recorded} of {total} city dates."
+               + (f" Average valid pixel coverage {coverage}." if pd.notna(tract.mean_pixel_coverage) else ""))
+    st.button("Compare this tract", key="compare_selected", on_click=choose_comparison, args=(active,))
+    st.markdown("**Environmental profile**")
+    show_archive_context(archive, active, None)
+    with st.expander("Vegetation and surface signals"):
+        for index in INDICES:
+            st.write(f"{INDEX_LABELS[index]} · Average city percentile "
+                     f"**{format_measure(tract[f'mean_{index}_percentile'], '.0f')}**")
+        st.caption(INDEX_GUIDE)
+    with st.expander("Seasonal summaries and individual readings"):
+        sample = annual.loc[annual.unit_id.eq(active)]
+        st.caption("A summer qualifies with readings on at least half its city dates and at "
+                   "least three dates. Each dot is an accepted reading.")
+        series = context.loc[context.unit_id.eq(active)].set_index("date").reindex(
+            sorted(context.date.unique())
+        )
+        if not series.empty and recorded:
+            series.index = pd.to_datetime(series.index)
+            st.scatter_chart(
+                series.rename(columns={"above_city_mean_c": "Difference from city mean (°C)"}),
+                y="Difference from city mean (°C)", height=205,
+            )
+        st.dataframe(sample.assign(
+            **{RELATIVE: sample[RELATIVE].where(sample.eligible),
+               FREQUENCY: (100 * sample[FREQUENCY]).where(sample.eligible)}
+        ).rename(columns={
+            "year": "Summer", "dates_observed": "Dates measured", "dates_available": "City dates",
+            RELATIVE: "Relative heat (°C)", FREQUENCY: "Hot dates (%)",
+        })[["Summer", "Dates measured", "City dates", "Relative heat (°C)", "Hot dates (%)"]]
+            .round(1), hide_index=True)
+        st.dataframe(series.rename(columns={
+            TEMPERATURE: "Surface temperature (°C)", "above_city_mean_c": "Above city mean (°C)",
+            "valid_fraction": "Valid pixel fraction",
+        })[["Surface temperature (°C)", "Above city mean (°C)", "Valid pixel fraction"]]
+            .round(2))
+        st.caption("These are individual satellite readings of surface heat at overpass time.")
+
+
+def show_history_comparison(mapped, pair, names, context, period):
+    st.subheader("Compare tracts")
+    st.caption(period)
+    comparison_pickers(pair, names)
+    if not all(pair.values()):
+        st.caption("Choose two tracts using the pickers or the map.")
+        return
+    paired, common = paired_history(context, pair["A"], pair["B"])
+    data = mapped.set_index("unit_id").loc[list(pair.values())].set_axis(["A", "B"])
+    available = (f"Measured dates · A {format_measure(data.at['A', 'dates_observed'], '.0f')} · "
+                 f"B {format_measure(data.at['B', 'dates_observed'], '.0f')}.")
+    if not paired.empty and paired[RELATIVE].notna().all():
+        comparable = paired.set_index("unit_id").loc[list(pair.values())].set_axis(["A", "B"])
+        difference = comparable.at["A", RELATIVE] - comparable.at["B", RELATIVE]
+        st.write("**Similar relative surface heat** across comparable summers."
+                 if abs(difference) < .05 else
+                 f"**{abs(difference):.1f} °C {'warmer' if difference > 0 else 'cooler'}** in A than B.")
+        st.caption(f"{int(comparable.at['A', 'dates_in_summary'])} shared observation dates used "
+                   f"across {int(comparable.at['A', 'years_in_summary'])} summers. {available}")
+        data[[RELATIVE, FREQUENCY, PERCENTILE]] = comparable[[RELATIVE, FREQUENCY, PERCENTILE]]
+    else:
+        st.info("Fewer than two qualifying summers with shared dates. Historical heat comparison unavailable.")
+        st.caption(f"{common} shared observation dates. {available}")
+        data[[RELATIVE, FREQUENCY, PERCENTILE]] = float("nan")
+    metrics = {
+        "Relative surface heat": (RELATIVE, "+.1f", " °C"),
+        "Hottest-fifth frequency": (FREQUENCY, ".0%", ""),
+        "Average heat percentile": (PERCENTILE, ".0f", ""),
+        "Mapped canopy · 2023": (CANOPY, ".1f", "%"),
+        "Mapped impervious · 2023": (IMPERVIOUS, ".1f", "%"),
+        "National SVI rank · 2022": ("svi_us_rank", ".2f", ""),
+    }
+    st.table(pd.DataFrame({
+        label: {name: format_measure(tract[column], fmt, suffix)
+                for name, (column, fmt, suffix) in metrics.items()}
+        for label, tract in data.iterrows()
+    }))
+    st.caption("Cover and vulnerability provide context. Differences between tracts cannot establish cooling effects.")
+
+
+def show_history_methods(context, summary, period):
+    st.subheader("Data & methods")
+    st.write(f"{period} · {context.date.nunique()} sampled overpasses across Long Beach.")
+    st.write("Each date is compared with the equal-tract mean of measured Census tracts. "
+             "Each qualifying summer contributes equally. A tract needs readings on at least "
+             "half its city dates and at least three dates in a summer, and at least two "
+             "qualifying summers for a history summary.")
+    st.write("Readings measure ground and rooftop surfaces at satellite overpass time. "
+             "They do not measure air temperature, daily heat exposure, or how much an investment would cool a tract.")
+    st.download_button("Download historical tract summaries (CSV)", summary.to_csv(index=False),
+                       "coolblocks_historical_tracts.csv", "text/csv")
+    st.markdown("[Historical archive and quality checks](https://github.com/okfrisbee/coolblocks/"
+                "blob/analysis/environmental-audit/docs/mvp/HISTORICAL-DATA.md)")
+    st.button("Open 2023 pilot data and model diagnostics", on_click=open_pilot_methods)
+
+
 st.set_page_config(page_title="CoolBlocks · Long Beach", layout="wide")
 st.html("""
 <style>
@@ -744,7 +969,7 @@ st.html("""
     }
   }
   @media (max-width: 760px) {
-    .block-container { padding-top: 3rem; }
+    .block-container { padding-top: 3.8rem; }
     .cb-mobile { display:block; font-size:.86rem; }
   }
 </style>
@@ -762,6 +987,9 @@ if not dates:
     st.info("No tracts passed the coverage checks.")
     st.stop()
 
+has_history = "observations" in archive and "tracts" in archive
+st.session_state.setdefault("daily_mode", not has_history)
+historical_mode = has_history and not st.session_state.daily_mode
 st.session_state.setdefault("active_panel", "Hotspots")
 st.session_state.setdefault("show_methods", False)
 for key, default in [("heat_weight", 70), ("current_heat_share", 70), ("shortlist_size", 10)]:
@@ -771,53 +999,91 @@ with st.container(key="workspace_header", horizontal=True, horizontal_alignment=
                   vertical_alignment="center"):
     st.html('<p id="map-controls"><strong style="font-size:1.2rem">CoolBlocks</strong>'
             ' <span style="color:#526158">· Long Beach, California</span></p>')
-    st.button("Back to workspace" if st.session_state.show_methods else "Data & methods",
-              key="methods_toggle", on_click=lambda: st.session_state.update(
-                  show_methods=not st.session_state.show_methods))
+    with st.container(horizontal=True, gap="small", width="content"):
+        if has_history:
+            st.button("2023 pilot dates" if historical_mode else "Historical heat",
+                      key="mode_toggle", on_click=change_mode, args=(historical_mode,))
+        st.button("Back to workspace" if st.session_state.show_methods else "Data & methods",
+                  key="methods_toggle", on_click=lambda: st.session_state.update(
+                      show_methods=not st.session_state.show_methods))
 
-layer_control, date_control, finder = st.columns([1.35, 1, 1.45], gap="medium")
-with layer_control:
-    view = st.selectbox(
-        "Layer", VIEWS, key="map_view",
-        on_change=lambda: open_panel("Shortlist") if st.session_state.map_view == "Screening score" else None,
+def layer_picker(options, key):
+    return st.selectbox(
+        "Layer", options, key=key,
+        on_change=lambda: open_panel("Shortlist") if st.session_state[key] == "Screening score" else None,
     )
-with date_control:
-    day = st.selectbox("Observation date", dates, index=len(dates) - 1,
-                       format_func=lambda value: pd.Timestamp(value).strftime("%b %d, %Y"),
-                       key="observation_date")
+
+if historical_mode:
+    layer_control, finder = st.columns([1.35, 1.45], gap="small")
+    with layer_control:
+        view = layer_picker(HISTORY_VIEWS, "history_layer")
+    field = HISTORY_VIEWS[view]
+    history, annual, summary = load_history(archive["observations"])
+    seasons = sorted(history.year.unique())
+    period = f"June–September {seasons[0]}–{seasons[-1]}"
+    history_count = history.date.nunique()
+else:
+    layer_control, date_control, finder = st.columns([1.35, 1, 1.45], gap="medium")
+    with layer_control:
+        view = layer_picker(VIEWS, "map_view")
+    with date_control:
+        day = st.selectbox("Observation date", dates, index=len(dates) - 1,
+                           format_func=lambda value: pd.Timestamp(value).strftime("%b %d, %Y"),
+                           key="observation_date")
+    field = VIEWS[view]
 with finder:
     st.session_state["find_tract"] = st.session_state.get("active_tract")
     st.selectbox("Find tract", names, index=None, placeholder="Search Census tract or GEOID",
                  format_func=lambda unit: f"{names[unit]} · {unit}", key="find_tract",
                  on_change=lambda: choose_tract(st.session_state.find_tract, recenter=True))
 
-date_text = pd.Timestamp(day).strftime("%b %d, %Y")
-field = VIEWS[view]
-rows = predictions.loc[predictions.date == day]
-mapped = units.merge(rows, on="unit_id", how="left", validate="one_to_one").merge(
-    hotspot_recurrence(predictions), on="unit_id", how="left", validate="one_to_one"
-).sort_values("unit_id")
+needs_ranking = field == SCORE or st.session_state.active_panel == "Shortlist"
 ranked_screen = None
-if field == SCORE or st.session_state.active_panel == "Shortlist":
-    ranked_screen = screen_tracts(predictions, day, st.session_state.heat_weight,
-                                 st.session_state.current_heat_share)
+if historical_mode:
+    physical = archive["tracts"]
+    mapped = units.merge(summary, on="unit_id", how="left", validate="one_to_one").merge(
+        physical, on="unit_id", how="left", validate="one_to_one")
+    if needs_ranking:
+        ranked_screen = screen_history(summary, physical, st.session_state.heat_weight,
+                                       st.session_state.current_heat_share)
+else:
+    date_text = pd.Timestamp(day).strftime("%b %d, %Y")
+    rows = predictions.loc[predictions.date == day]
+    mapped = units.merge(rows, on="unit_id", how="left", validate="one_to_one").merge(
+        hotspot_recurrence(predictions), on="unit_id", how="left", validate="one_to_one")
+    if needs_ranking:
+        ranked_screen = screen_tracts(predictions, day, st.session_state.heat_weight,
+                                     st.session_state.current_heat_share)
+mapped = mapped.sort_values("unit_id")
+if ranked_screen is not None:
     mapped = mapped.merge(ranked_screen[["unit_id", SCORE, RANK]], on="unit_id",
                           how="left", validate="one_to_one")
 by_id = mapped.set_index("unit_id")
 active = st.session_state.get("active_tract")
 pair = {label: st.session_state.get(f"tract_{label.lower()}") for label in ("A", "B")}
-scale = map_scale(predictions, field, len(dates))
+scale = map_scale(mapped if historical_mode else predictions, field, len(dates))
 
 st.html('<div class="cb-mobile"><a href="#map-context">Go to tract panel</a></div>')
 map_column, panel_column = st.columns([2.35, 1], gap="medium")
 with map_column:
-    context = (f"Recurrence spans {len(dates)} overpasses · Daily profiles use {date_text}."
-               if field == HOT_DATES else f"{date_text} · {len(rows)} measured tracts · "
-               f"City mean {rows[TEMPERATURE].mean():.1f} °C")
-    if field in (PREDICTION, ERROR):
-        context = f"{date_text} · Model estimates from spatial validation · {len(rows)} measured tracts"
-    elif field == SCORE:
-        context = f"{date_text} · Exploratory screening · {ranked_screen[RANK].notna().sum()} ranked tracts"
+    if historical_mode:
+        context = f"{period} · {history_count} sampled dates"
+        if field == FREQUENCY:
+            context += " · Summers weighted equally"
+        elif field == SCORE:
+            context += f" · {ranked_screen[RANK].notna().sum()} ranked tracts"
+        elif field == "svi_us_rank":
+            context = "Higher values indicate greater relative social vulnerability across hazards."
+        elif field in (CANOPY, IMPERVIOUS):
+            context = "2023 land cover estimates within the mapped land area of each tract."
+    else:
+        context = (f"Recurrence spans {len(dates)} overpasses · Daily profiles use {date_text}."
+                   if field == HOT_DATES else f"{date_text} · {len(rows)} measured tracts · "
+                   f"City mean {rows[TEMPERATURE].mean():.1f} °C")
+        if field in (PREDICTION, ERROR):
+            context = f"{date_text} · Model estimates from spatial validation · {len(rows)} measured tracts"
+        elif field == SCORE:
+            context = f"{date_text} · Exploratory screening · {ranked_screen[RANK].notna().sum()} ranked tracts"
     show_legend(scale, context, "Unranked" if field == SCORE else "No data")
     st_folium(
         build_map(units), key="heat_map", height=500, use_container_width=True,
@@ -828,7 +1094,8 @@ with map_column:
         returned_objects=["last_object_clicked", "last_object_clicked_count", "bounds"],
         on_change=map_clicked,
     )
-    st.caption("Satellite-observed surface temperature describes the ground and rooftops.")
+    if field not in (CANOPY, IMPERVIOUS, "svi_us_rank"):
+        st.caption("Satellite-observed surface temperature describes the ground and rooftops.")
 
 with panel_column:
     st.html('<div class="cb-mobile"><a href="#map-controls">Back to map controls</a></div>')
@@ -838,7 +1105,10 @@ with panel_column:
             st.html('<script>requestAnimationFrame(() => document.getElementById("map-context")'
                     '?.focus());</script>', unsafe_allow_javascript=True)
         if st.session_state.show_methods:
-            show_methods(metadata, rows, dates, day, archive)
+            if historical_mode:
+                show_history_methods(history, summary, period)
+            else:
+                show_methods(metadata, rows, dates, day, archive)
         else:
             st.session_state.planning_panel = st.session_state.active_panel
             panel = st.segmented_control(
@@ -846,7 +1116,16 @@ with panel_column:
                 required=True, label_visibility="collapsed",
                 on_change=select_panel,
             )
-            if panel == "Hotspots":
+            if historical_mode:
+                if panel == "Hotspots":
+                    show_history_hotspots(mapped, field)
+                elif panel == "Tract":
+                    show_history_tract(by_id.loc[active] if active else None, active, history, annual, archive)
+                elif panel == "Shortlist":
+                    show_shortlist(ranked_screen, names, active, None, period, history_count)
+                else:
+                    show_history_comparison(mapped, pair, names, history, period)
+            elif panel == "Hotspots":
                 if field == HOT_DATES:
                     ranked = mapped.loc[mapped[OBSERVED_DATES].notna()].sort_values(
                         [HOT_DATES, OBSERVED_DATES, "unit_id"], ascending=[False, False, True])

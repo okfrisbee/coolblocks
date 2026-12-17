@@ -15,7 +15,7 @@ APP = ROOT / "app" / "streamlit_app.py"
 
 
 @pytest.fixture
-def live_app(monkeypatch):
+def investigation_app(monkeypatch):
     observations = pd.read_parquet(ROOT / "results/predictions.parquet")
     units = gpd.read_file(ROOT / "data/processed/units.geojson").set_index("unit_id")
     captured, event = [], {}
@@ -39,6 +39,14 @@ def live_app(monkeypatch):
     return app, event, captured, observations, units
 
 
+@pytest.fixture
+def live_app(investigation_app):
+    app = investigation_app[0]
+    app.button(key="mode_toggle").click().run()
+    assert_ok(app)
+    return investigation_app
+
+
 def assert_ok(app):
     assert not app.exception, [str(error) for error in app.exception]
 
@@ -55,6 +63,38 @@ def properties(captured, unit):
     overlay = next(child for child in group._children.values() if isinstance(child, folium.GeoJson))
     return next(feature["properties"] for feature in overlay.data["features"]
                 if feature["properties"]["unit_id"] == unit)
+
+
+def test_historical_map_profile_comparison_and_shortlist(investigation_app):
+    app, event, captured, _, units = investigation_app
+    assert app.selectbox(key="history_layer").value == "Historical relative heat"
+    assert not any(item.key == "observation_date" for item in app.selectbox)
+    assert app.subheader[0].value == "Historically hotter tracts"
+    for layer in ("Recurring hotspots", "Tree canopy coverage", "Impervious surface coverage",
+                  "Community vulnerability (SVI)"):
+        app.selectbox(key="history_layer").set_value(layer).run()
+        assert_ok(app)
+    tract_a, tract_b = "06037570203", "06037544002"
+    map_event(app, event, units.at[tract_a, "geometry"], 1)
+    assert app.metric[0].label == "Average difference from city mean"
+    assert app.selectbox(key="find_tract").value == tract_a
+    assert any("Mapped tree canopy" in item.value for item in app.markdown)
+    assert any("Seasonal summaries" in item.label for item in app.expander)
+    app.button(key="compare_selected").click().run()
+    app.selectbox(key="comparison_b").set_value(tract_b).run()
+    assert_ok(app)
+    assert any("shared observation dates" in item.value for item in app.caption)
+    assert properties(captured, tract_a)["outline"] == "A"
+    assert properties(captured, tract_b)["outline"] == "B"
+    assert app.table[0].value.at["Relative surface heat", "A"].endswith("°C")
+    app.button_group(key="planning_panel").set_value("Shortlist").run()
+    assert_ok(app)
+    assert app.selectbox(key="history_layer").value == "Screening score"
+    assert any("Why this rank" == item.label for item in app.expander)
+    assert any(item.label == "Download shortlist (CSV)" for item in app.get("download_button"))
+    app.button(key="mode_toggle").click().run()
+    assert app.selectbox(key="observation_date").value == "2023-08-29"
+    assert app.selectbox(key="find_tract").value == tract_a
 
 
 def test_missing_outputs_explain_how_to_prepare_data(tmp_path):

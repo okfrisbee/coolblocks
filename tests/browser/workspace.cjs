@@ -54,6 +54,7 @@ fs.mkdirSync(output, {recursive:true});
 
   }
   await page.goto(appUrl);
+  await page.getByRole("button",{name:"2023 pilot dates",exact:true}).click();
   await heading("Hottest measured tracts").waitFor();
   await waitForMap();
   await frame.locator("img.leaflet-tile-loaded").first().waitFor();
@@ -67,6 +68,7 @@ fs.mkdirSync(output, {recursive:true});
   await page.screenshot({path:path.join(output,"workspace.jpg"),quality:86});
   const compact = await browser.newPage({viewport:{width:1366,height:768},ignoreHTTPSErrors:allowLocalProxy});
   await compact.goto(appUrl);
+  await compact.getByRole("button",{name:"2023 pilot dates",exact:true}).click();
   await compact.getByRole("heading",{name:"Hottest measured tracts"}).waitFor();
   await compact.frameLocator(iframe).first().locator(".leaflet-overlay-pane path").first().waitFor();
   assert.ok((await compact.locator(iframe).first().boundingBox()).y < 768);
@@ -172,6 +174,7 @@ fs.mkdirSync(output, {recursive:true});
     const mobile=await browser.newPage({viewport:{width,height:844},ignoreHTTPSErrors:allowLocalProxy});
     await mobile.route("**/tile.openstreetmap.org/**", route=> width === 320 ? route.abort() : route.continue());
     await mobile.goto(appUrl);
+    await mobile.getByRole("button",{name:"2023 pilot dates",exact:true}).click();
     await mobile.getByRole("heading",{name:"Hottest measured tracts"}).waitFor();
     await mobile.frameLocator(iframe).first().locator(".leaflet-overlay-pane path").first().waitFor();
     if(width===390) {

@@ -3,6 +3,7 @@
 import pandas as pd
 
 from coolblocks.environmental import TEMPERATURE, hotspot_recurrence
+from coolblocks.history import FREQUENCY, RELATIVE
 from coolblocks.prioritization.score import minmax, priority_score
 
 CRITERIA = {
@@ -12,6 +13,11 @@ CRITERIA = {
 }
 SCORE = "screen_score"
 RANK = "screen_rank"
+HISTORICAL_CRITERIA = {
+    RELATIVE: "Historical relative heat",
+    FREQUENCY: "Hotspot recurrence",
+    "vegetation_deficit": "Low mapped canopy",
+}
 
 
 def screening_weights(heat_weight, current_heat_share):
@@ -29,7 +35,6 @@ def screening_weights(heat_weight, current_heat_share):
 def screen_tracts(context, day, heat_weight=70, current_heat_share=70):
     """Rank complete cases for the selected criteria and retain exclusions with reasons."""
     weights = screening_weights(heat_weight, current_heat_share)
-    active = {criterion: weight for criterion, weight in weights.items() if weight}
     daily = context.loc[context.date == day, ["unit_id", TEMPERATURE, "ndvi", "valid_fraction"]]
     candidates = hotspot_recurrence(context).merge(daily, on="unit_id", how="outer",
                                                    validate="one_to_one")
@@ -37,9 +42,26 @@ def screen_tracts(context, day, heat_weight=70, current_heat_share=70):
         candidates.dates_in_hottest_fifth / candidates.dates_observed
     )
     candidates["vegetation_deficit"] = -candidates.ndvi
+    return rank_candidates(candidates, weights, CRITERIA)
+
+
+def screen_history(summary, physical, heat_weight=70, relative_share=70):
+    """Apply the same scoring method to historical heat and independent mapped canopy."""
+    shares = screening_weights(heat_weight, relative_share)
+    weights = {RELATIVE: shares[TEMPERATURE], FREQUENCY: shares["recurrence_fraction"],
+               "vegetation_deficit": shares["vegetation_deficit"]}
+    candidates = physical[["unit_id", "canopy_pct"]].merge(
+        summary, on="unit_id", how="outer", validate="one_to_one"
+    )
+    candidates["vegetation_deficit"] = -candidates.canopy_pct
+    return rank_candidates(candidates, weights, HISTORICAL_CRITERIA)
+
+
+def rank_candidates(candidates, weights, labels):
+    active = {criterion: weight for criterion, weight in weights.items() if weight}
     missing = candidates[list(active)].isna()
     candidates["missing_criteria"] = missing.apply(
-        lambda row: ", ".join(CRITERIA[column] for column in active if row[column]), axis=1
+        lambda row: ", ".join(labels[column] for column in active if row[column]), axis=1
     )
     eligible = candidates.loc[~missing.any(axis=1)].copy()
     if eligible.empty:

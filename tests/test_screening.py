@@ -4,7 +4,16 @@ import pandas as pd
 import pytest
 
 from coolblocks.environmental import TEMPERATURE, tract_context
-from coolblocks.prioritization.screening import CRITERIA, RANK, SCORE, screen_tracts, shortlist
+from coolblocks.history import FREQUENCY, RELATIVE
+from coolblocks.prioritization.screening import (
+    CRITERIA,
+    HISTORICAL_CRITERIA,
+    RANK,
+    SCORE,
+    screen_history,
+    screen_tracts,
+    shortlist,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,3 +51,19 @@ def test_no_eligible_rows_still_has_export_columns():
     assert scored[RANK].isna().all()
     assert shortlist(scored, 10).empty
     assert f"{TEMPERATURE}_points" in scored
+
+
+def test_historical_screen_uses_one_heat_weight_and_retains_uneven_coverage():
+    summary = pd.DataFrame({
+        "unit_id": ["a", "b", "c"], RELATIVE: [2., 1., None], FREQUENCY: [.6, .4, None],
+        "dates_observed": [28, 42, 8],
+    })
+    canopy = pd.DataFrame({"unit_id": ["a", "b", "c"], "canopy_pct": [9., 3., 2.]})
+    scored = screen_history(summary, canopy).set_index("unit_id")
+    assert scored.at["a", RANK] == 1 and scored.at["a", SCORE] == 70
+    assert scored.at["b", SCORE] == 30
+    assert pd.isna(scored.at["c", RANK])
+    assert scored.at["c", "dates_observed"] == 8
+    assert scored.at["c", "missing_criteria"] == "Historical relative heat, Hotspot recurrence"
+    assert sum(scored.at["a", f"{criteria}_weight_pct"] for criteria in HISTORICAL_CRITERIA) == 100
+    assert shortlist(screen_history(summary, canopy, heat_weight=0), 1).unit_id.tolist() == ["c"]

@@ -1,0 +1,138 @@
+// Historical heat workflow exercised against a running local app.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const url = process.env.COOLBLOCKS_APP_URL || "http://127.0.0.1:8501";
+const ignoreHTTPSErrors = process.env.COOLBLOCKS_BROWSER_IGNORE_HTTPS === "1";
+const output = process.argv[2] || path.join(os.tmpdir(), "coolblocks-history");
+const selector = 'iframe[title*="st_folium"]';
+fs.mkdirSync(output, { recursive: true });
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({
+    viewport: { width: 1366, height: 900 }, ignoreHTTPSErrors, acceptDownloads: true
+  });
+  const jsErrors = [];
+  page.on("pageerror", error => jsErrors.push(error.message));
+  page.setDefaultTimeout(18000);
+  const frame = page.frameLocator(selector).first();
+  const map = frame.locator("#map_div");
+  const content = page.locator(".st-key-context_panel");
+  const byName = (role, name) => page.getByRole(role, { name, exact: true });
+  const screenshot = async name => {
+    await content.evaluate(el => { el.scrollTop = 0; });
+    await page.screenshot({ path: path.join(output, name + ".jpg"), quality: 87 });
+  };
+  const pick = async (label, name) => {
+    const search = byName("combobox", label);
+    await search.click();
+    if (await search.isEditable()) await search.fill(name);
+    await page.getByText(name, { exact: true }).last().click();
+  };
+  const mapState = () => map.evaluate(() => [
+    window.map.getZoom(), window.map.getCenter().lat, window.map.getCenter().lng, window.historyMap
+  ]);
+
+  await page.goto(url);
+  await byName("heading", "Historically hotter tracts").waitFor();
+  assert.equal(await byName("combobox", "Observation date").count(), 0);
+  await page.getByText("June–September 2022–2026 · 51 sampled dates", { exact: true }).waitFor();
+  await frame.locator(".leaflet-overlay-pane path").first().waitFor();
+  await frame.locator("img.leaflet-tile-loaded").first().waitFor();
+  await page.waitForFunction(() => {
+    const frame = document.querySelector('iframe[title*="st_folium"]');
+    const tiles = frame?.contentDocument?.querySelectorAll(".leaflet-tile-loaded") || [];
+    return tiles.length >= 4 && Array.from(tiles).slice(0, 4).every(
+      tile => Number(frame.contentWindow.getComputedStyle(tile).opacity) === 1
+    );
+  });
+  await screenshot("history-workspace");
+  await map.evaluate(() => { window.historyMap = "retained"; window.map.zoomIn(.25); });
+  await page.waitForTimeout(500);
+  const view = await mapState();
+
+  await byName("button", "Census tract 5702.04 · +2.6 °C").click();
+  await byName("heading", "Census tract 5702.04").waitFor();
+  await page.getByText("Measured on 48 of 51 city dates.", { exact: false }).waitFor();
+  await page.getByText("Mapped tree canopy", { exact: false }).waitFor();
+  await screenshot("history-tract");
+  await page.getByText("Seasonal summaries and individual readings", { exact: true }).click();
+  await page.getByText("A summer qualifies", { exact: false }).waitFor();
+  await page.getByText("Seasonal summaries and individual readings", { exact: true }).click();
+  await byName("button", "Compare this tract").click();
+  await byName("heading", "Compare tracts").waitFor();
+  await pick("Tract B", "Census tract 5440.02");
+  await page.getByText("shared observation dates", { exact: false }).waitFor();
+  await frame.locator(".cb-marker").filter({ hasText: "B" }).waitFor();
+  assert.deepEqual(await mapState(), view);
+  await screenshot("history-compare");
+  await pick("Layer", "Recurring hotspots");
+  await page.getByText("Share of dates in hottest fifth", { exact: true }).waitFor();
+  await page.getByText("Hotspots", { exact: true }).click();
+  await byName("heading", "Recurring hotspots").waitFor();
+  for (const [layer, legend] of [
+    ["Tree canopy coverage", "Mapped canopy · 2023"],
+    ["Impervious surface coverage", "Mapped impervious cover · 2023"],
+    ["Community vulnerability (SVI)", "National SVI rank · 2022"],
+  ]) {
+    await pick("Layer", layer);
+    await page.getByText(legend, { exact: true }).waitFor();
+  }
+  assert.deepEqual(await mapState(), view);
+  await page.getByText("Shortlist", { exact: true }).click();
+  await byName("heading", "Screen neighborhoods").waitFor();
+  await page.getByText("Screening settings", { exact: true }).click();
+  await page.locator('input[type="range"][aria-label="Maximum tracts to investigate"]').press("Home");
+  await page.locator('input[type="range"][aria-label="Maximum tracts to investigate"]').press("ArrowRight");
+  await page.locator('input[type="range"][aria-label="Maximum tracts to investigate"]').press("ArrowRight");
+  await page.getByText("3 shortlisted", { exact: false }).waitFor();
+  await page.getByText("Screening settings", { exact: true }).click();
+  await page.getByRole("button", { name: /^1 · Census tract/ }).first().click();
+  await page.getByText("Rank 1 ·", { exact: false }).waitFor();
+  await page.getByText("Why this rank", { exact: true }).waitFor();
+  await screenshot("history-shortlist");
+  const pending = page.waitForEvent("download");
+  await byName("button", "Download shortlist (CSV)").click();
+  const download = await pending;
+  assert.equal(download.suggestedFilename(), "coolblocks_historical_shortlist.csv");
+  const csv = fs.readFileSync(await download.path(), "utf8").trim().split("\n");
+  assert.equal(csv.length, 4);
+  assert.ok(csv[0].includes("mean_relative_lst_c_points"));
+  assert.ok(csv[0].includes("city_observation_dates"));
+  assert.ok(csv[1].includes("June–September 2022–2026"));
+  await byName("button", "Data & methods").click();
+  await byName("heading", "Data & methods").waitFor();
+  await byName("button", "Open 2023 pilot data and model diagnostics").click();
+  await page.getByText("Model diagnostics and evaluation", { exact: true }).waitFor();
+  await byName("combobox", "Observation date").waitFor();
+  await byName("button", "Historical heat").click();
+  await byName("heading", "Screen neighborhoods").waitFor();
+  assert.deepEqual(await mapState(), view);
+  assert.deepEqual(jsErrors, []);
+
+  for (const width of [390, 320]) {
+    const phone = await browser.newPage({ viewport: { width, height: 850 }, ignoreHTTPSErrors });
+    if (width === 320) await phone.route("**/tile.openstreetmap.org/**", route => route.abort());
+    await phone.goto(url);
+    await phone.getByRole("heading", { name: "Historically hotter tracts", exact: true }).waitFor();
+    await phone.frameLocator(selector).first().locator(".leaflet-overlay-pane path").first().waitFor();
+    if (width === 390) {
+      await phone.frameLocator(selector).first().locator("img.leaflet-tile-loaded").first().waitFor();
+    }
+    assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), width);
+    await phone.screenshot({ path: path.join(output, `history-mobile-${width}.jpg`), quality: 87 });
+    await phone.getByRole("link", { name: "Go to tract panel", exact: true }).click();
+    const firstTract = phone.getByRole("button", { name: "Census tract 5702.04 · +2.6 °C", exact: true });
+    await firstTract.scrollIntoViewIfNeeded();
+    await firstTract.click();
+    await phone.getByRole("heading", { name: "Census tract 5702.04", exact: true }).waitFor();
+    await phone.getByRole("link", { name: "Back to map controls", exact: true }).click();
+    assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), width);
+    await phone.close();
+  }
+  console.log("Historical browser workflow passed: default map, profiles, series, paired dates, layers, three-row CSV, pilot diagnostics, phone navigation and tile fallback.");
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
