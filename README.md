@@ -12,7 +12,7 @@ neighborhoods. Surface temperature is **not air temperature, heat index, or pers
 Use Python **3.11 or newer** (verified on Linux with Python 3.12). From a terminal:
 
 ```bash
-git clone https://github.com/Kyzaqu/coolblocks.git
+git clone https://github.com/okfrisbee/coolblocks.git
 cd coolblocks
 python3 -m venv .venv
 source .venv/bin/activate
@@ -112,7 +112,7 @@ not substitute for a visual check of external tile/CDN availability.
 Verified on Linux / Python 3.12.3 using a clean tracked-file checkout and a new virtual environment:
 
 - `make setup` and `pip check` succeed; no additional packages or services are required.
-- `make test lint`: **27 tests pass, none skipped**, and lint passes, using only included outputs.
+- `make test lint`: **44 tests pass, none skipped**, and lint passes, using only included outputs.
 - The Streamlit server returns HTTP 200 for its health endpoint and application page. AppTest
   exercises all three dates/views, simulated tract clicks, inspection, and two-tract comparison.
 - Fresh `make data features train eval` reproduces 338 rows, 114 geometries, spatial folds,
