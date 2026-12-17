@@ -39,10 +39,9 @@ command is `.venv\Scripts\Activate.ps1`.
   adjust the weights. One heat budget is split between historical relative heat and
   recurrence. The remainder goes to low mapped canopy. Expand **Why this rank** for the
   measured inputs and points, then download the CSV.
-- **Open pilot and model details.** **2023 pilot dates** retains the existing date maps,
-  observed-peer comparisons and spatially held-out prediction layers. **Data & methods**
-  explains coverage, offers a historical summary CSV and reports the separate study of
-  candidate models on held-out areas and years.
+- **Open pilot and model details.** **Data & methods** explains coverage, offers a historical
+  summary CSV, and reports the model evaluation. Choose **Open 2023 pilot data and model diagnostics**
+  for the earlier date maps, observed-peer comparisons, and spatially held-out prediction layers.
 
 Read the [field-investigation demo](docs/mvp/DEMO.md) for a three-tract example, and
 [Scientific and product limitations](docs/limitations.md) for the proper interpretation.

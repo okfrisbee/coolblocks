@@ -38,6 +38,7 @@ fs.mkdirSync(output, { recursive: true });
 
   await page.goto(url);
   await byName("heading", "Historically hotter tracts").waitFor();
+  assert.equal(await byName("button", "2023 pilot dates").count(), 0);
   assert.equal(await byName("combobox", "Observation date").count(), 0);
   await page.getByText("June–September 2022–2026 · 51 sampled dates", { exact: true }).waitFor();
   await frame.locator(".leaflet-overlay-pane path").first().waitFor();

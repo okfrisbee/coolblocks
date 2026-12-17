@@ -42,7 +42,9 @@ def investigation_app(monkeypatch):
 @pytest.fixture
 def live_app(investigation_app):
     app = investigation_app[0]
-    app.button(key="mode_toggle").click().run()
+    app.button(key="methods_toggle").click().run()
+    app.button(key="open_pilot").click().run()
+    app.button(key="methods_toggle").click().run()
     assert_ok(app)
     return investigation_app
 
@@ -69,6 +71,7 @@ def test_historical_map_profile_comparison_and_shortlist(investigation_app):
     app, event, captured, _, units = investigation_app
     assert app.selectbox(key="history_layer").value == "Historical relative heat"
     assert not any(item.key == "observation_date" for item in app.selectbox)
+    assert not any(item.key == "mode_toggle" for item in app.button)
     assert app.subheader[0].value == "Historically hotter tracts"
     for layer in ("Recurring hotspots", "Tree canopy coverage", "Impervious surface coverage",
                   "Community vulnerability (SVI)"):
@@ -92,9 +95,12 @@ def test_historical_map_profile_comparison_and_shortlist(investigation_app):
     assert app.selectbox(key="history_layer").value == "Screening score"
     assert any("Why this rank" == item.label for item in app.expander)
     assert any(item.label == "Download shortlist (CSV)" for item in app.get("download_button"))
-    app.button(key="mode_toggle").click().run()
+    app.button(key="methods_toggle").click().run()
+    app.button(key="open_pilot").click().run()
     assert app.selectbox(key="observation_date").value == "2023-08-29"
     assert app.selectbox(key="find_tract").value == tract_a
+    app.button(key="mode_toggle").click().run()
+    assert not any(item.key == "mode_toggle" for item in app.button)
 
 
 def test_missing_outputs_explain_how_to_prepare_data(tmp_path):

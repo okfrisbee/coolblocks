@@ -29,8 +29,8 @@ enough context to plan what to investigate.
 5. **Explain evidence.** Open **Data & methods → Historical model evaluation**. The best
    joint area/year temperature estimate averaged 2.21°C absolute error. The measured
    history rule identified 137 of 173 daily hot slots in the 2026 forward test and ranked
-   21 of that summer's 22 hottest relative-heat tracts in its shortlist. Visit **2023 pilot
-   dates** for original daily layers and measured-peer comparisons.
+   21 of that summer's 22 hottest relative-heat tracts in its shortlist. From **Data & methods**,
+   choose **Open 2023 pilot data and model diagnostics** for daily layers and measured peers.
 
 The shortlist is a starting point for field visits and outreach. These observations describe ground
 and rooftop surfaces during satellite overpasses. They do not measure pedestrian exposure,

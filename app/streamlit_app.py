@@ -956,7 +956,7 @@ def show_history_methods(context, summary, period, scores):
                        "for unobserved areas or predict cooling from a project.")
             st.markdown("[Review the model results](https://github.com/okfrisbee/coolblocks/"
                         "blob/analysis/environmental-audit/docs/mvp/HISTORICAL-MODELS.md)")
-    st.button("Open 2023 pilot data and model diagnostics", on_click=open_pilot_methods)
+    st.button("Open 2023 pilot data and model diagnostics", key="open_pilot", on_click=open_pilot_methods)
 
 
 st.set_page_config(page_title="CoolBlocks · Long Beach", layout="wide")
@@ -1022,9 +1022,8 @@ with st.container(key="workspace_header", horizontal=True, horizontal_alignment=
     st.html('<p id="map-controls"><strong style="font-size:1.2rem">CoolBlocks</strong>'
             ' <span style="color:#526158">· Long Beach, California</span></p>')
     with st.container(horizontal=True, gap="small", width="content"):
-        if has_history:
-            st.button("2023 pilot dates" if historical_mode else "Historical heat",
-                      key="mode_toggle", on_click=change_mode, args=(historical_mode,))
+        if has_history and not historical_mode:
+            st.button("Historical heat", key="mode_toggle", on_click=change_mode, args=(False,))
         st.button("Back to workspace" if st.session_state.show_methods else "Data & methods",
                   key="methods_toggle", on_click=lambda: st.session_state.update(
                       show_methods=not st.session_state.show_methods))
