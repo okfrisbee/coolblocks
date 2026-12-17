@@ -84,3 +84,10 @@
 - **1.9.1 validated.** All 143 full-footprint Tier 1 products processed. 99 products contributed to 51 accepted dates and 5,608 tract readings. The 31 rejected dates and each tract and scene outcome are retained in the separate historical archive. The early NOAA Global Hourly mirror had incomplete 2025 coverage and no 2026 file. NOAA GHCN-hourly from the same station recovered all 2026 dates and one more 2025 date. September 3, 2025 remains without airport weather. The release includes a pinned public catalog, source hashes, and quality tables.
 - Rebuilt every scene serially from cached raster bands. The first comparator exposed different CSV column order between checkpoint reload and rebuild, with every numeric value identical. Fixed the release schema and verified a byte-for-byte serial replay. The prior datasets are preserved. See [archive methods and counts](docs/mvp/HISTORICAL-DATA.md).
 - Next milestone — verify the completed year-balanced summaries on these released data and record how alternate date weighting, extreme dates, and coverage affect the rankings.
+
+### 1.9.2 · Indicators validated
+
+- Reused same-date city means, percentile ranks and hottest-fifth logic. Summarized each tract-season before weighting qualifying years equally. Require at least three and half the city dates per tract-season and at least two qualifying seasons. Expose counts, included seasons, mean valid pixel coverage and spectral percentiles.
+- All 114 tracts qualified. Median availability was 50/51 dates, with a range of 21–51. Alternative date weighting and removing the hottest six dates retained all 20 of each top group. Requiring 90% of city tracts retained 18 of the 20 relative-heat leaders and all 20 recurrence leaders. Individual recurrence ranks moved by up to 28 places, so fine ordering remains sensitive.
+- Replayed the [indicator tables and sensitivity checks](analysis/historical_heat/README.md) byte-for-byte and tested unequal seasons, missing dates, and shared-date comparisons.
+- Next milestone — finish verifying the historical workspace and legacy pilot mode, then record the product increment.
