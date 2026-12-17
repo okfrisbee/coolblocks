@@ -1,0 +1,75 @@
+:root {
+  --map-land: light-dark(#e1e6df, #303b39);
+  --map-water: light-dark(#b2cad4, #2b4d5b);
+  --map-road: light-dark(#fbfcf9, #52625f);
+  --map-shore: light-dark(#7ea0ab, #527789);
+  --map-city: light-dark(#53665b, #a6bdb0);
+  --map-border: light-dark(#546761, #c2d5cd);
+  --map-ink: light-dark(#20322e, #edf5f0);
+  --map-label: light-dark(#4c6058, #c2d2d0);
+  --map-ui: light-dark(#fafcf9, #24312e);
+  --map-control-border: light-dark(#a7b8b0, #6d847b);
+  --map-mask: light-dark(#f0f1e7, #171f21);
+  --map-mask-strength: .57;
+}
+#map_div { background: var(--map-land); height: 100vh !important; }
+.leaflet-cb-water-pane, .leaflet-cb-roads-pane { filter: blur(1.8px); }
+.cb-water { fill: var(--map-water); }
+.cb-road { stroke: var(--map-road); }
+.cb-mask { fill: var(--map-mask); fill-opacity: var(--map-mask-strength); }
+.cb-shore { fill: var(--map-shore); fill-opacity: .3; }
+.cb-city { stroke: var(--map-city); }
+.cb-tract { stroke-opacity: .66; }
+.cb-no-data { stroke-dasharray: 2 2; }
+.cb-place, .cb-place-title, .cb-water-label {
+  color: var(--map-label);
+  font: 550 12px system-ui, sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 0 0 3px var(--map-land), 0 1px 2px var(--map-land);
+}
+.cb-place, .cb-water-label {
+  filter: blur(.45px);
+  opacity: .82;
+}
+.cb-water-label {
+  color: light-dark(#3d5864, #b6ccd5);
+  font-style: italic;
+  text-shadow: 0 0 2px var(--map-water);
+}
+.cb-place-title {
+  color: var(--map-ink);
+  font-size: 13px;
+  font-weight: 720;
+  text-shadow: -1px 0 var(--map-ui), 1px 0 var(--map-ui), 0 -1px var(--map-ui), 0 1px var(--map-ui);
+}
+.leaflet-tooltip, .leaflet-container .leaflet-control-attribution, .leaflet-bar a, .cb-fit {
+  background: var(--map-ui);
+  color: var(--map-ink);
+  border-color: var(--map-control-border);
+}
+.leaflet-tooltip { font: 13px system-ui; }
+.leaflet-tooltip-bottom:before { border-bottom-color: var(--map-ui); }
+.leaflet-tooltip-top:before { border-top-color: var(--map-ui); }
+.leaflet-control-attribution a { color: var(--map-ink); text-decoration: underline; }
+.leaflet-bar { border: 1px solid var(--map-control-border) !important; box-shadow: none; }
+.leaflet-bar a:hover, .cb-fit:hover { background: var(--map-land); }
+.leaflet-bar a.leaflet-disabled { background: var(--map-land); color: var(--map-label); }
+.cb-fit {
+  border: 1px solid var(--map-control-border);
+  border-radius: 4px;
+  padding: 7px 9px;
+  font: 600 13px system-ui;
+  cursor: pointer;
+}
+.leaflet-control :focus-visible { outline: 3px solid var(--map-city); outline-offset: 2px; }
+.cb-marker {
+  color: var(--map-ink);
+  background: var(--map-ui);
+  border: 2px solid var(--map-ink);
+  border-radius: 50%;
+  text-align: center;
+  font: 750 13px/17px system-ui;
+}
+.cb-marker-b { border-style: dashed; }
+@media (pointer: coarse) { .cb-fit { min-height: 44px; } }

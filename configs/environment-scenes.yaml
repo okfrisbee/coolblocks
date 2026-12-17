@@ -1,0 +1,41 @@
+# Additional path 041/row 036 scenes for research; leaves the three app dates unchanged.
+seed: 42
+study_area:
+  name: Long Beach, CA
+  unit: tract
+  place_geoid: '0643000'
+  county_fips: '037'
+landsat:
+  stac_url: https://planetarycomputer.microsoft.com/api/stac/v1
+  collection: landsat-c2-l2
+  scene_ids:
+  - LC09_L2SP_041036_20220701_02_T1
+  - LC09_L2SP_041036_20220802_02_T1
+  - LC09_L2SP_041036_20220903_02_T1
+  - LC09_L2SP_041036_20240722_02_T1
+  - LC08_L2SP_041036_20240815_02_T1
+  - LC09_L2SP_041036_20240908_02_T1
+features:
+  predictors:
+  - ndvi
+  - ndbi
+  - ndwi
+  exclude_from_model:
+  - lwir11
+  - st_b10
+  - lst_celsius
+  min_valid_pixels: 30
+  min_valid_fraction: 0.5
+modeling:
+  target: lst_celsius
+  group_column: unit_id
+  n_splits: 5
+  models:
+  - mean_baseline
+  - linear
+  - random_forest
+paths:
+  raw: data/raw/environment/landsat
+  interim: data/interim/environment
+  processed: data/interim/environment/landsat
+  results: data/interim/environment/results

@@ -1,127 +1,61 @@
 # CoolBlocks
 
-**Which parts of Long Beach get hottest, and can a model estimate it from satellite images?**
+**Which parts of Long Beach tend to have the hottest surfaces?**
 
-CoolBlocks uses public Landsat satellite data and machine learning to estimate land surface
-temperature for 114 Long Beach census tracts. The results are shown on an interactive map.
+CoolBlocks maps **5,608 Landsat observations** across **114 Census tracts** from **51 summer
+dates in 2022–2026**. Explore recurring hotspots, compare neighborhoods, and export a shortlist
+for field investigation. The bundled map runs without a tile service or API key.
 
-![Predicted temperature, observed temperature, and prediction error maps for Long Beach](docs/images/temperature-maps.png)
+![Historical surface heat across Long Beach](docs/mvp/history-workspace.jpg)
 
-> **Surface temperature** is how hot the ground and rooftops are. It is not the air temperature
-> people feel, and CoolBlocks does not forecast the weather.
+Surface temperature describes the ground and rooftops measured during satellite overpasses.
+CoolBlocks supports field screening. Air exposure, intervention effects, and funding decisions
+require additional evidence. [Study limitations](docs/limitations.md)
 
 ## Run the demo
 
-You need Python **3.11 or newer** and an internet connection. The data and results are included,
-so there is nothing to train and no account or API key to set up.
-
-**Mac / Linux**
+Use Python **3.11 or newer**. Install dependencies once, then open the local URL printed by Streamlit.
 
 ```bash
 git clone https://github.com/okfrisbee/coolblocks.git
 cd coolblocks
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
-python -m streamlit run app/streamlit_app.py
+make setup
+make app
 ```
 
-**Windows (PowerShell)**
+On Windows or without Make, set up a virtual environment and run `python -m pip install -e .`
+followed by `python -m streamlit run app/streamlit_app.py`. On Windows PowerShell, activate it
+with `.venv\Scripts\Activate.ps1`. The app uses bundled observations, so startup requires no
+imagery download or model training. Installation and the Leaflet browser libraries use the network.
 
-```powershell
-git clone https://github.com/okfrisbee/coolblocks.git
-cd coolblocks
-py -3 -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -e .
-python -m streamlit run app/streamlit_app.py
-```
+## Investigate historical heat
 
-The map opens at `http://localhost:8501`.
+1. Start with **Historical relative heat** to see warmer and cooler surfaces relative to the
+   same-date city average. Open **Recurring hotspots** to look for repeat heat.
+2. Open a Census tract to see its observation coverage, seasonal readings, canopy, impervious
+   cover and community context. Compare two tracts using their shared dates.
+3. In **Shortlist**, adjust the weights for relative heat, recurrence, and low canopy. Open
+   **Why this rank** to see the inputs and download the shortlist as CSV.
+4. Open **Data & methods** at the bottom of the panel for historical research, data downloads,
+   and the 2023 pilot maps and model diagnostics. Choose **Light**, **Dark**, or **System**
+   from the upper-right menu.
 
-### Try this first
+[Field-investigation demo](docs/mvp/DEMO.md) · [Cartographic design and sources](docs/cartography/DESIGN.md)
 
-1. Choose **Aug 29, 2023** and **Predicted temperature**.
-2. Select **Census tract 5440.02**. You should see **48.4°C** predicted, **46.5°C** observed, and
-   an error of **+1.9°C**.
-3. Switch to **Observed temperature**, then **Prediction error**.
-4. Click **Compare this tract** and set **Tract B** to **Census tract 5775.04**, one of the
-   model's largest misses.
+## Research and verification
 
-## How it works
+- [Historical data and coverage](docs/mvp/HISTORICAL-DATA.md) explains the 2022–2026 archive.
+- [Indicator methods and sensitivity](analysis/historical_heat/README.md) explains how rankings
+  account for uneven sampling.
+- [Historical model evaluation](docs/mvp/HISTORICAL-MODELS.md) compares predictions with observed
+  history. The historical map and shortlist use observed data.
+- [Reproducing the 2023 pilot](docs/reproducing.md) covers its download, training, and evaluation.
+  [Pilot result maps](docs/images/temperature-maps.png) · [Model card](docs/model_card.md) ·
+  [References](docs/references.md)
 
-```mermaid
-flowchart LR
-    A["Landsat images +<br/>census tracts"] --> B["Remove clouds<br/>and water"]
-    B --> C["Average each tract:<br/>vegetation, buildings, water"]
-    C --> D["Train and compare<br/>3 models"]
-    D --> E["Interactive map"]
-```
-
-The model sees three satellite measures for each tract:
-
-| Measure | What it responds to |
-|---|---|
-| NDVI | Vegetation |
-| NDBI | Built-up surfaces |
-| NDWI | Water and moisture |
-
-The dataset has **338 observations** from three dates: July 12, August 5, and August 29, 2023.
-We test with five-fold cross-validation that holds out whole tracts, so every prediction on the map
-comes from a model that never saw that tract.
-
-## Results
-
-| Model | Average error (MAE, °C) | RMSE (°C) | R² |
-|---|---:|---:|---:|
-| Mean baseline | 2.100 ± 0.188 | 2.748 ± 0.291 | −0.010 ± 0.016 |
-| Linear regression | 1.989 ± 0.154 | 2.652 ± 0.280 | 0.050 ± 0.150 |
-| **Random Forest** | **1.984 ± 0.269** | **2.594 ± 0.395** | **0.079 ± 0.264** |
-
-Values are the mean ± standard deviation across the five folds.
-
-**What this means:** Random Forest had the lowest error, but it only slightly beat always guessing
-the average. These three measures alone explain little of the difference in temperature between tracts.
-CoolBlocks is a working prototype, not an accurate predictor.
-
-## Limitations
-
-- It covers only three clear summer days in 2023.
-- It has not been tested on future dates, other cities, or ground measurements.
-- The same folds were used to choose and score the model, so the scores may be optimistic.
-- It does not show that trees cause cooling, and should not be used to rank neighborhoods for funding.
-
-See the full [limitations](docs/limitations.md).
-
-## Project structure
-
-```text
-coolblocks/
-├── app/streamlit_app.py    Interactive map
-├── configs/config.yaml     Dates, features, and model settings
-├── data/                   Census tract boundaries
-├── docs/                   Detailed documentation
-├── results/                Predictions and scores
-├── src/coolblocks/
-│   ├── data/               Download and clean satellite images
-│   ├── features/           Build the tract table
-│   ├── models/             Train and compare models
-│   ├── evaluation/         Split the data and score models
-│   └── prioritization/     Early experiment, not used by the app
-└── tests/                  Automated tests
-```
-
-## Learn more
-
-| Document | What it covers |
-|---|---|
-| [Reproducing the project](docs/reproducing.md) | Rerun the download, training, and evaluation |
-| [Data sheet](docs/data_sheet.md) | Data sources and cleaning rules |
-| [Model card](docs/model_card.md) | Model details and where it fails |
-| [Evaluation plan](docs/evaluation_plan.md) | How we tested it |
-| [References](docs/references.md) | Papers and data sources |
-
-To run the tests: `python -m pytest`
+Run `make test lint` to verify the code. The
+[environmental audit branch](https://github.com/okfrisbee/coolblocks/tree/analysis/environmental-audit)
+contains the exploratory analyses and design iterations.
 
 ## Team
 

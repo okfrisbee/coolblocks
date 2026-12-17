@@ -1,0 +1,7 @@
+check,indicator,comparable_tracts,spearman,largest_rank_change,top_20_overlap,primary_top_count,alternative_top_count
+equal_weight_per_date,mean_relative_lst_c,114,0.99971649,3,20,20,20
+equal_weight_per_date,hot_fraction,114,0.99966661,3,20,20,20
+omit_warmest_city_dates,mean_relative_lst_c,114,0.99889836,4,20,20,20
+omit_warmest_city_dates,hot_fraction,114,0.99885893,9,20,20,20
+dates_with_90_pct_city_coverage,mean_relative_lst_c,114,0.99679229,11,18,20,20
+dates_with_90_pct_city_coverage,hot_fraction,114,0.9952445,28,20,20,20

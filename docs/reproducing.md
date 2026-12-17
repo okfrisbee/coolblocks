@@ -61,8 +61,7 @@ make test lint
 The suite checks the bundled real outputs against published predictions/metrics and exercises
 all dates/views, tract inspection, and comparisons with simulated map clicks. These checks run
 on a clean checkout without imagery downloads. Small artificial test fixtures are used only for
-software behavior tests, never as reported environmental results. Browser interaction tests do
-not substitute for a visual check of external tile/CDN availability.
+software behavior tests, never as reported environmental results. The basemap uses bundled vectors. The browser still loads Folium and Leaflet assets over the network.
 
 ## How each step works
 
@@ -81,15 +80,12 @@ not substitute for a visual check of external tile/CDN availability.
    with lowest mean fold MAE, and refits that model on all observations.
 4. [`run_eval.py`](../src/coolblocks/evaluation/run_eval.py) checks the spatial audit and recomputes
    pooled held-out metrics, then summarizes the selected model's errors by tract and date.
-5. [`streamlit_app.py`](../app/streamlit_app.py) reads the outputs without training. Choose a date,
-   start with spatially held-out temperature predictions, then switch to observed LST or
-   prediction error. Click a tract for its temperatures and signed error, or choose it from
-   the details dropdown. Use **Compare this tract** to start a two-tract comparison.
-   Predicted and observed maps share one fixed temperature scale across dates; error uses
-   a blue-to-red scale centered on zero (**predicted minus observed**). Model metrics,
-   spectral indices, data quality, limitations, and CSV downloads are in the collapsed
-   **About the model, data quality, and limitations** section. These are same-date
-   estimates, not forecasts.
+5. [`streamlit_app.py`](../app/streamlit_app.py) reads bundled outputs. From the historical
+   workspace, open **Data & methods → Open 2023 pilot data and model diagnostics**. Choose
+   a prediction layer from the methods panel, or return to the pilot workspace to switch
+   between observed temperatures and model estimates. Click a tract for its temperatures
+   and signed error. Use **Compare this tract** to start a two-tract comparison. Predicted
+   and observed maps share one fixed scale. Prediction error is predicted minus observed.
 
 ## Outputs and temperature labels
 
@@ -120,7 +116,7 @@ Small CSV results and run metadata are retained for review. There is no database
 Verified on Linux / Python 3.12.3 using a clean tracked-file checkout and a new virtual environment:
 
 - `make setup` and `pip check` succeed; no additional packages or services are required.
-- `make test lint`: **44 tests pass, none skipped**, and lint passes, using only included outputs.
+- `make test lint`: **71 tests pass, none skipped**, and lint passes, using only included outputs.
 - The Streamlit server returns HTTP 200 for its health endpoint and application page. AppTest
   exercises all three dates/views, simulated tract clicks, inspection, and two-tract comparison.
 - Fresh `make data features train eval` reproduces 338 rows, 114 geometries, spatial folds,
