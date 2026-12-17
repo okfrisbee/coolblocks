@@ -8,19 +8,23 @@ const path = require("node:path");
 const url = process.env.COOLBLOCKS_APP_URL || "http://127.0.0.1:8501";
 const ignoreHTTPSErrors = process.env.COOLBLOCKS_BROWSER_IGNORE_HTTPS === "1";
 const output = process.argv[2] || path.join(os.tmpdir(), "coolblocks-history");
+const appearance = process.env.COOLBLOCKS_BROWSER_THEME || "light";
+const otherAppearance = appearance === "light" ? "dark" : "light";
 const selector = 'iframe[title*="st_folium"]';
 fs.mkdirSync(output, { recursive: true });
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({
-    viewport: { width: 1366, height: 900 }, ignoreHTTPSErrors, acceptDownloads: true
+    viewport: { width: Number(process.env.COOLBLOCKS_BROWSER_WIDTH) || 1366, height: 900 },
+    colorScheme: appearance, ignoreHTTPSErrors,
+    acceptDownloads: true
   });
   const jsErrors = [];
   page.on("pageerror", error => jsErrors.push(error.message));
   page.setDefaultTimeout(18000);
   const frame = page.frameLocator(selector).first();
   const map = frame.locator("#map_div");
-  const content = page.locator(".st-key-context_panel");
+  const content = page.locator(".st-key-panel_body");
   const byName = (role, name) => page.getByRole(role, { name, exact: true });
   const screenshot = async name => {
     await content.evaluate(el => { el.scrollTop = 0; });
@@ -35,21 +39,57 @@ fs.mkdirSync(output, { recursive: true });
   const mapState = () => map.evaluate(() => [
     window.map.getZoom(), window.map.getCenter().lat, window.map.getCenter().lng, window.historyMap
   ]);
+  const mapAppearance = () => frame.locator("html").evaluate(el => el.style.colorScheme);
+  const setAppearance = async mode => {
+    const menu = page.getByTestId("stMainMenu").getByRole("button");
+    await menu.focus();
+    await menu.press("Enter");
+    const option = byName("menuitemradio", mode[0].toUpperCase() + mode.slice(1));
+    await option.focus();
+    await option.press("Enter");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(({selector, mode}) => {
+      const frame = document.querySelector(selector);
+      return frame?.contentDocument?.documentElement.style.colorScheme === mode &&
+        getComputedStyle(document.querySelector('[data-testid="stApp"]')).colorScheme === mode;
+    }, {selector, mode});
+  };
+  // Both tile services can be unavailable while the bundled roads and water remain available.
+  await page.route(/tile.openstreetmap.org|basemaps.cartocdn.com/, route => route.abort());
 
   await page.goto(url);
   await byName("heading", "Historically hotter tracts").waitFor();
   assert.equal(await byName("button", "2023 pilot dates").count(), 0);
   assert.equal(await byName("combobox", "Observation date").count(), 0);
   await page.getByText("June–September 2022–2026 · 51 sampled dates", { exact: true }).waitFor();
-  await frame.locator(".leaflet-overlay-pane path").first().waitFor();
-  await frame.locator("img.leaflet-tile-loaded").first().waitFor();
-  await page.waitForFunction(() => {
-    const frame = document.querySelector('iframe[title*="st_folium"]');
-    const tiles = frame?.contentDocument?.querySelectorAll(".leaflet-tile-loaded") || [];
-    return tiles.length >= 4 && Array.from(tiles).slice(0, 4).every(
-      tile => Number(frame.contentWindow.getComputedStyle(tile).opacity) === 1
-    );
-  });
+  await frame.locator(".leaflet-cb-tracts-pane path").first().waitFor();
+  await frame.locator(".cb-city").waitFor();
+  await frame.locator(".cb-water").waitFor();
+  await frame.locator(".cb-road").waitFor();
+  assert.equal(await mapAppearance(), appearance);
+  assert.equal(await frame.locator("img.leaflet-tile").count(), 0);
+  assert.equal(await frame.locator(".leaflet-cb-mask-pane").evaluate(
+    pane => getComputedStyle(pane).pointerEvents
+  ), "none");
+  assert.ok(await frame.locator(".cb-mask").evaluate(el => {
+    const path = el.getAttribute("d");
+    // An outer extent and the municipal outline leave two smaller paths inside the city.
+    return path.split("M").length >= 5 && getComputedStyle(el).fillRule === "evenodd";
+  }));
+  assert.equal(await page.locator(".st-key-workspace_header").getByText("Data & methods").count(), 0);
+  await page.locator(".st-key-methods_footer").getByRole("button", { name: "Data & methods" }).waitFor();
+  const contrast = element => {
+    const luminance = value => {
+      const [red, green, blue] = value.match(/\d+/g).map(n => Number(n) / 255)
+        .map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4);
+      return .2126 * red + .7152 * green + .0722 * blue;
+    };
+    const css = getComputedStyle(element);
+    const colors = [luminance(css.color), luminance(css.backgroundColor)];
+    return (Math.max(...colors) + .05) / (Math.min(...colors) + .05);
+  };
+  assert.ok(await page.locator(".cb-legend").evaluate(contrast) >= 4.5);
+  assert.ok(await frame.locator(".leaflet-control-attribution").evaluate(contrast) >= 4.5);
   await screenshot("history-workspace");
   await map.evaluate(() => { window.historyMap = "retained"; window.map.zoomIn(.25); });
   await page.waitForTimeout(500);
@@ -62,6 +102,9 @@ fs.mkdirSync(output, { recursive: true });
   await screenshot("history-tract");
   await page.getByText("Seasonal summaries and individual readings", { exact: true }).click();
   await page.getByText("A summer qualifies", { exact: false }).waitFor();
+  const chart = content.locator("canvas, svg.marks").first();
+  await chart.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(output, "history-series.jpg"), quality: 87 });
   await page.getByText("Seasonal summaries and individual readings", { exact: true }).click();
   await byName("button", "Compare this tract").click();
   await byName("heading", "Compare tracts").waitFor();
@@ -70,6 +113,16 @@ fs.mkdirSync(output, { recursive: true });
   await frame.locator(".cb-marker").filter({ hasText: "B" }).waitFor();
   assert.deepEqual(await mapState(), view);
   await screenshot("history-compare");
+  const fill = () => frame.locator(".cb-tract").first().evaluate(el => getComputedStyle(el).fill);
+  const legend = () => page.locator(".cb-legend i").first().evaluate(el => getComputedStyle(el).backgroundColor);
+  const before = [await fill(), await legend()];
+  await setAppearance(otherAppearance);
+  assert.notDeepEqual([await fill(), await legend()], before);
+  assert.deepEqual(await mapState(), view);
+  await frame.locator(".cb-marker-b").waitFor();
+  await page.getByText("1.3 °C warmer", { exact: false }).waitFor();
+  await setAppearance(appearance);
+  assert.deepEqual([await fill(), await legend()], before);
   await pick("Layer", "Recurring hotspots");
   await page.getByText("Share of dates in hottest fifth", { exact: true }).waitFor();
   await page.getByText("Hotspots", { exact: true }).click();
@@ -109,6 +162,10 @@ fs.mkdirSync(output, { recursive: true });
   await page.locator('input[type="range"][aria-label="Heat weight (%)"]').press("End");
   await page.locator('input[type="range"][aria-label="Relative heat share of heat weight (%)"]').press("Home");
   await page.getByText("100.0", { exact: true }).waitFor();
+  await setAppearance(otherAppearance);
+  assert.equal(await page.locator('input[type="range"][aria-label="Heat weight (%)"]').inputValue(), "100");
+  assert.equal(await page.locator('input[type="range"][aria-label="Relative heat share of heat weight (%)"]').inputValue(), "0");
+  await setAppearance(appearance);
   await page.getByText("Screening settings", { exact: true }).click();
   const reweighted = page.waitForEvent("download");
   await byName("button", "Download shortlist (CSV)").click();
@@ -127,6 +184,7 @@ fs.mkdirSync(output, { recursive: true });
   const methodsView = await mapState();
   await byName("button", "Data & methods").click();
   await byName("heading", "Data & methods").waitFor();
+  await screenshot("history-methods");
   await page.getByText("Historical model evaluation", { exact: true }).click();
   await page.getByText("2.21 °C average absolute error", { exact: false }).waitFor();
   await page.getByText("137 of 173 hot slots", { exact: false }).waitFor();
@@ -136,18 +194,27 @@ fs.mkdirSync(output, { recursive: true });
   await byName("button", "Historical heat").click();
   await byName("heading", "Compare tracts").waitFor();
   assert.deepEqual(await mapState(), methodsView);
+  await map.evaluate(() => window.map.zoomIn(1));
+  await page.waitForTimeout(450);
+  const preDrag = await mapState();
+  const rectangle = await map.boundingBox();
+  const start = [rectangle.x + rectangle.width * .6, rectangle.y + rectangle.height * .65];
+  await page.mouse.move(...start);
+  await page.mouse.down();
+  await page.mouse.move(start[0], start[1] + 42, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction(({ selector, latitude }) =>
+    Math.abs(document.querySelector(selector)?.contentWindow?.map?.getCenter().lat - latitude) > .001,
+  { selector, latitude: preDrag[1] });
+  assert.equal((await mapState())[3], "retained");
   assert.deepEqual(jsErrors, []);
   await page.close();
 
-  for (const width of [390, 320]) {
+  for (const width of (process.env.COOLBLOCKS_BROWSER_DESKTOP_ONLY === "1" ? [] : [390, 320])) {
     const phone = await browser.newPage({ viewport: { width, height: 850 }, ignoreHTTPSErrors });
-    if (width === 320) await phone.route("**/tile.openstreetmap.org/**", route => route.abort());
     await phone.goto(url);
     await phone.getByRole("heading", { name: "Historically hotter tracts", exact: true }).waitFor();
-    await phone.frameLocator(selector).first().locator(".leaflet-overlay-pane path").first().waitFor();
-    if (width === 390) {
-      await phone.frameLocator(selector).first().locator("img.leaflet-tile-loaded").first().waitFor();
-    }
+    await phone.frameLocator(selector).first().locator(".leaflet-cb-tracts-pane path").first().waitFor();
     assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), width);
     await phone.screenshot({ path: path.join(output, `history-mobile-${width}.jpg`), quality: 87 });
     await phone.getByRole("link", { name: "Go to tract panel", exact: true }).click();
@@ -166,6 +233,6 @@ fs.mkdirSync(output, { recursive: true });
     assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), width);
     await phone.close();
   }
-  console.log("Historical browser workflow passed: default map, profiles, series, paired dates, layers, three-row CSV, pilot diagnostics, phone navigation and tile fallback.");
+  console.log("Historical browser workflow passed: default map, profiles, series, paired dates, layers, three-row CSV, pilot diagnostics, local basemap and selected viewport sizes.");
   await browser.close();
 })().catch(error => { console.error(error); process.exit(1); });

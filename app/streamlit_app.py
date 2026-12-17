@@ -12,6 +12,7 @@ from branca.element import MacroElement, Template
 from shapely.geometry import Point
 from streamlit_folium import st_folium
 
+from coolblocks.cartography import NO_DATA, add_basemap, palette, ramp_styles
 from coolblocks.environmental import (
     INDICES,
     TEMPERATURE,
@@ -61,7 +62,6 @@ ARCHIVE = {
     "observations": ROOT / "data/historical/observations.csv",
     "historical_ml": ROOT / "results/historical-ml/scores.csv",
 }
-NO_DATA = "#a5afaa"
 PREDICTION = "oof_predicted_lst_celsius"
 ERROR = "prediction_error_celsius"
 CITY_DELTA = "above_city_mean_c"
@@ -133,25 +133,10 @@ def build_map(units):
         min_lon=west,
         max_lon=east,
         max_bounds_viscosity=1.0,
-        tiles="OpenStreetMap",
+        tiles=None,
     )
     chart.fit_bounds(bounds, padding=(14, 14), max_zoom=12)
-    chart.get_root().header.add_child(folium.Element("""
-    <style>
-        #map_div { background: #e7ece8; }
-        .leaflet-tile-pane { filter: grayscale(.78) saturate(.5) contrast(.86) brightness(1.08); }
-        .leaflet-tooltip { font: 13px system-ui; }
-        .cb-fit {
-            background: #fff; color: #28352c; border: 1px solid #b8c3bb;
-            border-radius: 4px; padding: 7px 9px; font: 600 13px system-ui;
-        }
-        .cb-marker {
-            color: #202820; background: #fff; border: 1px solid #202820;
-            border-radius: 50%; text-align: center; font: 700 13px/19px system-ui;
-        }
-        @media (pointer: coarse) { .cb-fit { min-height: 44px; } }
-    </style>
-    """))
+    add_basemap(chart, (ROOT / "app/map.css").read_text())
     reset = MacroElement()
     reset.bounds = [[float(coord) for coord in corner] for corner in bounds]
     reset._template = Template("""
@@ -175,23 +160,23 @@ def build_map(units):
 
 def map_scale(predictions, field, date_count):
     if field == SCORE:
-        return ([20, 40, 60, 80], ["#edeaf5", "#d2c9e6", "#ac99cb", "#8069ad", "#4f367e"],
+        return ([20, 40, 60, 80], palette("score"),
                 ["0–<20", "20–<40", "40–<60", "60–<80", "80–100"], "Screening score (0–100)")
     if field == HOT_DATES:
-        colors = ["#ecf2e9", "#abd3bc", "#5c9f85", "#28664e"]
+        colors = palette("count")
         return (list(range(1, date_count + 1)), colors, [str(n) for n in range(date_count + 1)],
                 "Dates in hottest fifth")
     if field == FREQUENCY:
-        return ([.10, .25, .5, .75], ["#f5eee5", "#f3ceb0", "#e39c73", "#c66243", "#943720"],
+        return ([.10, .25, .5, .75], palette("recurrence"),
                 ["<10%", "10–<25%", "25–<50%", "50–<75%", "≥75%"], "Share of dates in hottest fifth")
     if field == CANOPY:
-        return ([2, 5, 8, 11], ["#edf1e9", "#cee0c4", "#9fc498", "#689d69", "#316642"],
+        return ([2, 5, 8, 11], palette("canopy"),
                 ["<2%", "2–<5%", "5–<8%", "8–<11%", "≥11%"], "Mapped canopy · 2023")
     if field == IMPERVIOUS:
-        return ([20, 40, 60, 80], ["#ede9e2", "#d8cbbf", "#bfa593", "#9c765f", "#724d3b"],
+        return ([20, 40, 60, 80], palette("impervious"),
                 ["<20%", "20–<40%", "40–<60%", "60–<80%", "≥80%"], "Mapped impervious cover · 2023")
     if field == "svi_us_rank":
-        return ([.2, .4, .6, .8], ["#f1eaf3", "#dcd0e3", "#c0a8d0", "#a57ab2", "#734783"],
+        return ([.2, .4, .6, .8], palette("vulnerability"),
                 ["<0.2", "0.2–<0.4", "0.4–<0.6", "0.6–<0.8", "≥0.8"], "National SVI rank · 2022")
     if field in (CITY_DELTA, ERROR, RELATIVE):
         title = {CITY_DELTA: "Difference from city mean (°C)",
@@ -201,14 +186,14 @@ def map_scale(predictions, field, date_count):
         cuts = [-2., -.5, .5, 2.] if field == RELATIVE else [
             extent * part for part in (-0.6, -0.2, 0.2, 0.6)
         ]
-        colors = ["#37748a", "#9fc4ca", "#f1eee2", "#e9a167", "#a63f2c"]
+        colors = palette("relative")
         labels = [f"<{cuts[0]:+.1f}", f"{cuts[0]:+.1f}–<{cuts[1]:+.1f}",
                   f"{cuts[1]:+.1f}–<{cuts[2]:+.1f}", f"{cuts[2]:+.1f}–<{cuts[3]:+.1f}",
                   f"≥{cuts[3]:+.1f}"]
         return cuts, colors, labels, title
     title = ("Observed surface temperature (°C)" if field == TEMPERATURE
              else "Spatially held-out surface temperature (°C)")
-    return ([38, 42, 46, 49], ["#ffebc7", "#f9cd8e", "#efa25d", "#cf6638", "#9e3828"],
+    return ([38, 42, 46, 49], palette("heat"),
             ["<38", "38–<42", "42–<46", "46–<49", "≥49"], title)
 
 
@@ -238,25 +223,35 @@ def thematic_layer(mapped, field, scale, selected, pair):
     group = folium.FeatureGroup(name="Tracts")
     folium.GeoJson(
         features.to_json(),
+        pane="cb-tracts",
         style_function=lambda feature: {
+            "className": "cb-tract cb-no-data" if feature["properties"]["fill"] == NO_DATA else "cb-tract",
             "fillColor": feature["properties"]["fill"],
-            "fillOpacity": 0.87,
-            "color": "#202820" if feature["properties"]["outline"] else "#76685b",
-            "weight": 3 if feature["properties"]["outline"] else 0.65,
-            "dashArray": "6 3" if feature["properties"]["outline"] == "B" else None,
+            "fillOpacity": 0.98,
+            "color": "var(--map-border)",
+            "weight": 0.75,
         },
-        highlight_function=lambda _: {"weight": 2, "color": "#202820"},
+        highlight_function=lambda _: {"weight": 2, "color": "var(--map-ink)"},
         tooltip=folium.GeoJsonTooltip(
             fields=["name", "value"], aliases=["Tract", "Layer value"],
             sticky=False, direction="bottom",
         ),
     ).add_to(group)
+    selection = features.loc[features.outline.ne("")]
+    if not selection.empty:
+        folium.GeoJson(
+            selection.to_json(), pane="cb-selection", interactive=False,
+            style_function=lambda feature: {
+                "className": "cb-selected", "fill": False, "color": "var(--map-ink)",
+                "weight": 3, "dashArray": "6 3" if feature["properties"]["outline"] == "B" else None,
+            },
+        ).add_to(group)
     for label, unit in pair.items():
         if unit:
             point = mapped.loc[mapped.unit_id == unit, "geometry"].iloc[0].representative_point()
             folium.Marker(
-                [point.y, point.x], interactive=False, keyboard=False,
-                icon=folium.DivIcon(html=label, class_name="cb-marker",
+                [point.y, point.x], pane="cb-selection", interactive=False, keyboard=False,
+                icon=folium.DivIcon(html=label, class_name=f"cb-marker cb-marker-{label.lower()}",
                                     icon_size=(21, 21), icon_anchor=(10, 10)),
             ).add_to(group)
     return group
@@ -265,7 +260,8 @@ def thematic_layer(mapped, field, scale, selected, pair):
 def show_legend(scale, context, missing_label="No data"):
     _, colors, labels, title = scale
     swatches = "".join(
-        f'<span><i aria-hidden="true" style="background:{color}"></i>{label}</span>'
+        f'<span><i aria-hidden="true" class="{("cb-no-data" if color == NO_DATA else "")}" '
+        f'style="background:{color}"></i>{label}</span>'
         for color, label in zip([*colors[:len(labels)], NO_DATA], [*labels, missing_label], strict=True)
     )
     st.html(f'<div class="cb-legend"><strong>{title}</strong><div>{swatches}</div>'
@@ -295,14 +291,13 @@ def relationship_chart(city, index, selected):
         True: "Hottest fifth", False: "Other measured tracts",
     })
     plots.loc[plots.unit_id == selected, "Group"] = "Selected tract"
-    colors = {"Other measured tracts": "#537f89", "Hottest fifth": "#b85124",
-              "Selected tract": "#682798"}
-    groups = [group for group in colors if group in set(plots.Group)]
+    groups = [group for group in ("Other measured tracts", "Hottest fifth", "Selected tract")
+              if group in set(plots.Group)]
     st.vega_lite_chart(
         plots,
         {
             "height": 310,
-            "mark": {"type": "circle", "opacity": 0.82, "stroke": "white", "strokeWidth": 0.7},
+            "mark": {"type": "circle", "opacity": 0.86},
             "encoding": {
                 "x": {"field": index, "type": "quantitative", "title": INDEX_LABELS[index],
                       "scale": {"zero": False}, "axis": {"tickCount": 7}},
@@ -310,7 +305,7 @@ def relationship_chart(city, index, selected):
                       "title": "Surface temperature (°C)", "scale": {"zero": False},
                       "axis": {"tickCount": 6}},
                 "color": {"field": "Group", "type": "nominal",
-                          "scale": {"domain": groups, "range": [colors[group] for group in groups]},
+                          "scale": {"domain": groups},
                           "legend": {"orient": "bottom", "title": None}},
                 "size": {"condition": {"test": "datum.Group === 'Selected tract'", "value": 145},
                          "value": 69},
@@ -530,7 +525,7 @@ def show_hotspots(ranking, recurring, date_count):
                 value = (f"{tract.dates_in_hottest_fifth:.0f} / {tract.dates_observed:.0f}"
                          if recurring else f"{tract.observed_lst_celsius:.1f} °C")
                 st.button(
-                    f"{tract.name} · {value}", key=f"rank_{tract.unit_id}", width="stretch",
+                    f"{tract.name} · **{value}**", key=f"rank_{tract.unit_id}", width="stretch",
                     type="tertiary", on_click=choose_tract, args=(tract.unit_id, True, True),
                 )
     show_rows(ranking.head(6), "hotspot-list")
@@ -565,14 +560,17 @@ def show_shortlist(ranked, names, selected, day, period=None, count=None):
     historical = period is not None
     criteria = HISTORICAL_CRITERIA if historical else CRITERIA
     st.subheader("Screen neighborhoods")
-    st.caption("Rank tracts for field investigation using the weights you choose." if historical else
+    st.caption("Screen tracts for field investigation." if historical else
                "Build an exploratory list for field investigation. Investment decisions need "
                "additional evidence about exposure, vulnerability, and feasibility.")
     shortlist_controls(historical)
     picks = shortlist(ranked, st.session_state.shortlist_size)
     eligible = ranked[RANK].notna().sum()
-    st.caption(f"{len(picks)} shortlisted · {eligible} ranked · {len(ranked) - eligible} unranked "
-               "for missing weighted criteria")
+    missing = len(ranked) - eligible
+    counts = f"{len(picks)} shortlisted · {eligible} ranked"
+    if missing or not historical:
+        counts += f" · {missing} unranked for missing weighted criteria"
+    st.caption(counts)
     if selected:
         chosen = ranked.set_index("unit_id").reindex([selected]).iloc[0]
         if not historical or pd.isna(chosen[SCORE]):
@@ -610,7 +608,7 @@ def show_shortlist(ranked, names, selected, day, period=None, count=None):
         st.button("Open tract profile", on_click=open_panel, args=("Tract",))
     if not picks.empty:
         height = "content" if historical and len(picks) <= 5 else 255
-        with st.container(height=height, border=False, gap=None if historical else "small"):
+        with st.container(height=height, border=False, gap=None, key="ranked_screen"):
             for _, row in picks.iterrows():
                 unit = row.unit_id
                 st.button(f"{row[RANK]} · {names[unit]} · {row[SCORE]:.1f}",
@@ -821,7 +819,7 @@ def show_history_hotspots(mapped, field):
             for tract in items.itertuples():
                 value = (f"{tract.hot_fraction:.0%}" if recurring else
                          f"{tract.mean_relative_lst_c:+.1f} °C")
-                st.button(f"{tract.name} · {value}", key=f"history_rank_{tract.unit_id}",
+                st.button(f"{tract.name} · **{value}**", key=f"history_rank_{tract.unit_id}",
                           width="stretch", type="tertiary", on_click=choose_tract,
                           args=(tract.unit_id, True, True))
 
@@ -870,16 +868,16 @@ def show_history_tract(tract, active, context, annual, archive):
         if not series.empty and recorded:
             series.index = pd.to_datetime(series.index)
             st.scatter_chart(
-                series.rename(columns={"above_city_mean_c": "Difference from city mean (°C)"}),
-                y="Difference from city mean (°C)", height=205,
+                series.rename(columns={"above_city_mean_c": "Relative heat (°C)"}),
+                y="Relative heat (°C)", height=205,
             )
         st.dataframe(sample.assign(
             **{RELATIVE: sample[RELATIVE].where(sample.eligible),
                FREQUENCY: (100 * sample[FREQUENCY]).where(sample.eligible)}
         ).rename(columns={
-            "year": "Summer", "dates_observed": "Dates measured", "dates_available": "City dates",
-            RELATIVE: "Relative heat (°C)", FREQUENCY: "Hot dates (%)",
-        })[["Summer", "Dates measured", "City dates", "Relative heat (°C)", "Hot dates (%)"]]
+            "year": "Summer", "dates_observed": "Measured", "dates_available": "City dates",
+            RELATIVE: "Heat (°C)", FREQUENCY: "Hot (%)",
+        })[["Summer", "Measured", "City dates", "Heat (°C)", "Hot (%)"]]
             .round(1), hide_index=True)
         st.dataframe(series.rename(columns={
             TEMPERATURE: "Surface temperature (°C)", "above_city_mean_c": "Above city mean (°C)",
@@ -960,46 +958,11 @@ def show_history_methods(context, summary, period, scores):
 
 
 st.set_page_config(page_title="CoolBlocks · Long Beach", layout="wide")
-st.html("""
-<style>
-  .block-container { padding-top: 3.85rem; padding-bottom: 1.2rem; max-width: 1600px; }
-  .st-key-workspace_header p { margin-bottom: 0; }
-  .cb-legend { color:#445448; font-size:.79rem; }
-  .cb-legend > div { display:flex; flex-wrap:wrap; gap:3px 11px; margin-top:3px; }
-  .cb-legend span { white-space:nowrap; }
-  .cb-legend i { display:inline-block; width:10px; height:10px; margin-right:4px; }
-  .cb-legend p { margin:6px 0 0; }
-  .cb-mobile { display:none; }
-  .st-key-context_panel [data-testid="stTable"] { overflow-x:auto; }
-  .st-key-context_panel [data-testid="stTable"] td { white-space:nowrap; }
-  .st-key-context_panel h2, .st-key-context_panel h3 { font-size:1.2rem; }
-  .st-key-planning_panel button { padding-inline:.62rem; min-width:0; }
-  :is(.st-key-hotspot-list, .st-key-hotspot-more) button {
-    justify-content:flex-start; border-bottom:1px solid #d7ded5; border-radius:0;
-    text-align:left; min-height:38px;
-  }
-  :is(.st-key-hotspot-list, .st-key-hotspot-more) button [data-testid="stMarkdownContainer"] {
-    width:100%; text-align:left;
-  }
-  :is(.st-key-hotspot-list, .st-key-hotspot-more) button p { text-align:left; }
-  @media (pointer: coarse) {
-    :is(.st-key-hotspot-list, .st-key-hotspot-more) button { min-height:44px; }
-  }
-  @media (min-width: 900px) {
-    .st-key-context_panel {
-      max-height: 630px; overflow-y: auto; padding-right:8px; scrollbar-gutter:stable;
-    }
-  }
-  @media (max-width: 760px) {
-    .block-container { padding-top: 3.8rem; }
-    .cb-mobile { display:block; font-size:.86rem; }
-  }
-</style>
-""")
 if not all(path.exists() for path in REQUIRED):
     st.warning("The bundled demo files are missing. Restore them from Git, or regenerate them "
                "from the project root with `make data features train`.")
     st.stop()
+st.html(ramp_styles() + f"<style>{(ROOT / 'app/workspace.css').read_text()}</style>")
 
 units, predictions, metadata, archive = load_outputs(
     tuple(path.stat().st_mtime_ns if path.is_file() else None for path in [*REQUIRED, *ARCHIVE.values()])
@@ -1020,13 +983,10 @@ names = units.sort_values("unit_id").set_index("unit_id").name.to_dict()
 with st.container(key="workspace_header", horizontal=True, horizontal_alignment="distribute",
                   vertical_alignment="center"):
     st.html('<p id="map-controls"><strong style="font-size:1.2rem">CoolBlocks</strong>'
-            ' <span style="color:#526158">· Long Beach, California</span></p>')
+            ' <span class="cb-location">· Long Beach, California</span></p>')
     with st.container(horizontal=True, gap="small", width="content"):
         if has_history and not historical_mode:
             st.button("Historical heat", key="mode_toggle", on_click=change_mode, args=(False,))
-        st.button("Back to workspace" if st.session_state.show_methods else "Data & methods",
-                  key="methods_toggle", on_click=lambda: st.session_state.update(
-                      show_methods=not st.session_state.show_methods))
 
 def layer_picker(options, key):
     return st.selectbox(
@@ -1034,29 +994,30 @@ def layer_picker(options, key):
         on_change=lambda: open_panel("Shortlist") if st.session_state[key] == "Screening score" else None,
     )
 
-if historical_mode:
-    layer_control, finder = st.columns([1.35, 1.45], gap="small")
-    with layer_control:
-        view = layer_picker(HISTORY_VIEWS, "history_layer")
-    field = HISTORY_VIEWS[view]
-    history, annual, summary = load_history(archive["observations"])
-    seasons = sorted(history.year.unique())
-    period = f"June–September {seasons[0]}–{seasons[-1]}"
-    history_count = history.date.nunique()
-else:
-    layer_control, date_control, finder = st.columns([1.35, 1, 1.45], gap="medium")
-    with layer_control:
-        view = layer_picker(VIEWS, "map_view")
-    with date_control:
-        day = st.selectbox("Observation date", dates, index=len(dates) - 1,
-                           format_func=lambda value: pd.Timestamp(value).strftime("%b %d, %Y"),
-                           key="observation_date")
-    field = VIEWS[view]
-with finder:
-    st.session_state["find_tract"] = st.session_state.get("active_tract")
-    st.selectbox("Find tract", names, index=None, placeholder="Search Census tract or GEOID",
-                 format_func=lambda unit: f"{names[unit]} · {unit}", key="find_tract",
-                 on_change=lambda: choose_tract(st.session_state.find_tract, recenter=True))
+with st.container(key="workspace_toolbar"):
+    if historical_mode:
+        layer_control, finder = st.columns([1.35, 1.45], gap="small")
+        with layer_control:
+            view = layer_picker(HISTORY_VIEWS, "history_layer")
+        field = HISTORY_VIEWS[view]
+        history, annual, summary = load_history(archive["observations"])
+        seasons = sorted(history.year.unique())
+        period = f"June–September {seasons[0]}–{seasons[-1]}"
+        history_count = history.date.nunique()
+    else:
+        layer_control, date_control, finder = st.columns([1.35, 1, 1.45], gap="medium")
+        with layer_control:
+            view = layer_picker(VIEWS, "map_view")
+        with date_control:
+            day = st.selectbox("Observation date", dates, index=len(dates) - 1,
+                               format_func=lambda value: pd.Timestamp(value).strftime("%b %d, %Y"),
+                               key="observation_date")
+        field = VIEWS[view]
+    with finder:
+        st.session_state["find_tract"] = st.session_state.get("active_tract")
+        st.selectbox("Find tract", names, index=None, placeholder="Search Census tract or GEOID",
+                     format_func=lambda unit: f"{names[unit]} · {unit}", key="find_tract",
+                     on_change=lambda: choose_tract(st.session_state.find_tract, recenter=True))
 
 needs_ranking = field == SCORE or st.session_state.active_panel == "Shortlist"
 ranked_screen = None
@@ -1105,16 +1066,17 @@ with map_column:
             context = f"{date_text} · Model estimates from spatial validation · {len(rows)} measured tracts"
         elif field == SCORE:
             context = f"{date_text} · Exploratory screening · {ranked_screen[RANK].notna().sum()} ranked tracts"
-    show_legend(scale, context, "Unranked" if field == SCORE else "No data")
-    st_folium(
-        build_map(units), key="heat_map", height=500, use_container_width=True,
-        feature_group_to_add=thematic_layer(
-            mapped, field, scale, active, pair if st.session_state.active_panel == "Compare" else {}
-        ),
-        center=st.session_state.pop("map_center", None),
-        returned_objects=["last_object_clicked", "last_object_clicked_count", "bounds"],
-        on_change=map_clicked,
-    )
+    with st.container(key="map_workspace", gap=None):
+        show_legend(scale, context, "Unranked" if field == SCORE else "No data")
+        st_folium(
+            build_map(units), key="heat_map", height=530, use_container_width=True,
+            feature_group_to_add=thematic_layer(
+                mapped, field, scale, active, pair if st.session_state.active_panel == "Compare" else {}
+            ),
+            center=st.session_state.pop("map_center", None),
+            returned_objects=["last_object_clicked", "last_object_clicked_count", "bounds"],
+            on_change=map_clicked,
+        )
     if field not in (CANOPY, IMPERVIOUS, "svi_us_rank"):
         st.caption("Satellite-observed surface temperature describes the ground and rooftops.")
 
@@ -1125,42 +1087,49 @@ with panel_column:
         if st.session_state.pop("focus_panel", False):
             st.html('<script>requestAnimationFrame(() => document.getElementById("map-context")'
                     '?.focus());</script>', unsafe_allow_javascript=True)
-        if st.session_state.show_methods:
-            if historical_mode:
-                show_history_methods(history, summary, period, archive.get("historical_ml"))
+        with st.container(key="panel_body", gap="small"):
+            if st.session_state.show_methods:
+                if historical_mode:
+                    show_history_methods(history, summary, period, archive.get("historical_ml"))
+                else:
+                    show_methods(metadata, rows, dates, day, archive)
             else:
-                show_methods(metadata, rows, dates, day, archive)
-        else:
-            st.session_state.planning_panel = st.session_state.active_panel
-            panel = st.segmented_control(
-                "Map context", ["Hotspots", "Tract", "Compare", "Shortlist"], key="planning_panel",
-                required=True, label_visibility="collapsed",
-                on_change=select_panel,
-            )
-            if historical_mode:
-                if panel == "Hotspots":
-                    show_history_hotspots(mapped, field)
+                st.session_state.planning_panel = st.session_state.active_panel
+                panel = st.segmented_control(
+                    "Map context", ["Hotspots", "Tract", "Compare", "Shortlist"], key="planning_panel",
+                    required=True, label_visibility="collapsed",
+                    on_change=select_panel,
+                )
+                if historical_mode:
+                    if panel == "Hotspots":
+                        show_history_hotspots(mapped, field)
+                    elif panel == "Tract":
+                        show_history_tract(by_id.loc[active] if active else None, active, history, annual, archive)
+                    elif panel == "Shortlist":
+                        show_shortlist(ranked_screen, names, active, None, period, history_count)
+                    else:
+                        show_history_comparison(mapped, pair, names, history, period)
+                elif panel == "Hotspots":
+                    if field == HOT_DATES:
+                        ranked = mapped.loc[mapped[OBSERVED_DATES].notna()].sort_values(
+                            [HOT_DATES, OBSERVED_DATES, "unit_id"], ascending=[False, False, True])
+                    else:
+                        ranked = mapped.loc[mapped.hottest_fifth.eq(True)].sort_values(
+                            [TEMPERATURE, "unit_id"], ascending=[False, True])
+                    show_hotspots(ranked, field == HOT_DATES, len(dates))
                 elif panel == "Tract":
-                    show_history_tract(by_id.loc[active] if active else None, active, history, annual, archive)
+                    show_tract(by_id.loc[active] if active else None, active, rows, predictions, dates,
+                               day, date_text, archive)
+                    with st.expander("Environmental relationships"):
+                        city = mapped.loc[mapped[TEMPERATURE].notna()]
+                        show_relationships(city, predictions, day, dates, active)
                 elif panel == "Shortlist":
-                    show_shortlist(ranked_screen, names, active, None, period, history_count)
+                    show_shortlist(ranked_screen, names, active, day)
                 else:
-                    show_history_comparison(mapped, pair, names, history, period)
-            elif panel == "Hotspots":
-                if field == HOT_DATES:
-                    ranked = mapped.loc[mapped[OBSERVED_DATES].notna()].sort_values(
-                        [HOT_DATES, OBSERVED_DATES, "unit_id"], ascending=[False, False, True])
-                else:
-                    ranked = mapped.loc[mapped.hottest_fifth.eq(True)].sort_values(
-                        [TEMPERATURE, "unit_id"], ascending=[False, True])
-                show_hotspots(ranked, field == HOT_DATES, len(dates))
-            elif panel == "Tract":
-                show_tract(by_id.loc[active] if active else None, active, rows, predictions, dates,
-                           day, date_text, archive)
-                with st.expander("Environmental relationships"):
-                    city = mapped.loc[mapped[TEMPERATURE].notna()]
-                    show_relationships(city, predictions, day, dates, active)
-            elif panel == "Shortlist":
-                show_shortlist(ranked_screen, names, active, day)
-            else:
-                show_comparison(by_id, pair, names, rows, date_text, archive.get("tracts"))
+                    show_comparison(by_id, pair, names, rows, date_text, archive.get("tracts"))
+
+        with st.container(key="methods_footer"):
+            st.button("Back to workspace" if st.session_state.show_methods else "Data & methods",
+                      key="methods_toggle", on_click=lambda: st.session_state.update(
+                          show_methods=not st.session_state.show_methods, focus_panel=True),
+                      type="tertiary")

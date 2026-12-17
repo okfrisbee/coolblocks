@@ -19,7 +19,7 @@ fs.mkdirSync(output, {recursive:true});
   const frame = page.frameLocator(iframe).first();
   const map = frame.locator("#map_div");
   const heading = name => page.getByRole("heading",{name,exact:true});
-  const waitForMap = () => frame.locator(".leaflet-overlay-pane path").first().waitFor();
+  const waitForMap = () => frame.locator(".leaflet-cb-tracts-pane path").first().waitFor();
   const mapState = () => map.evaluate(() => {
     const m=window.map;
     return [m.getZoom(),m.getCenter().lat.toFixed(5),m.getCenter().lng.toFixed(5),window.__mapSentinel];
@@ -63,21 +63,14 @@ fs.mkdirSync(output, {recursive:true});
   await openPilot(page);
   await heading("Hottest measured tracts").waitFor();
   await waitForMap();
-  await frame.locator("img.leaflet-tile-loaded").first().waitFor();
-  await page.waitForFunction(() => {
-    const frame = document.querySelector('iframe[title*="st_folium"]');
-    const tiles = frame?.contentDocument?.querySelectorAll(".leaflet-tile-loaded") || [];
-    return tiles.length >= 4 && Array.from(tiles).slice(0,4).every(
-      tile => Number(frame.contentWindow.getComputedStyle(tile).opacity) === 1
-    );
-  });
   await page.screenshot({path:path.join(output,"workspace.jpg"),quality:86});
   const compact = await browser.newPage({viewport:{width:1366,height:768},ignoreHTTPSErrors:allowLocalProxy});
   await compact.goto(appUrl);
   await openPilot(compact);
   await compact.getByRole("heading",{name:"Hottest measured tracts"}).waitFor();
-  await compact.frameLocator(iframe).first().locator(".leaflet-overlay-pane path").first().waitFor();
-  assert.ok((await compact.locator(iframe).first().boundingBox()).y < 768);
+  await compact.frameLocator(iframe).first().locator(".leaflet-cb-tracts-pane path").first().waitFor();
+  const compactMap = await compact.locator(iframe).first().boundingBox();
+  assert.ok(compactMap.y + compactMap.height <= 768);
   await compact.close();
   await map.evaluate(() => {window.__mapSentinel = "original-map";});
   await clickTract("Census tract 5702.03");
@@ -114,7 +107,7 @@ fs.mkdirSync(output, {recursive:true});
   await page.getByText("Both temperatures were measured on the selected date",{exact:false}).waitFor();
   await pauseForMap(zoomed);
   await frame.locator(".cb-marker").filter({hasText:"B"}).waitFor();
-  await page.locator(".st-key-context_panel").evaluate(panel => { panel.scrollTop = 0; });
+  await page.locator(".st-key-panel_body").evaluate(panel => { panel.scrollTop = 0; });
   await page.screenshot({path:path.join(output,"observed-peers.jpg"),quality:86});
   await choose("Layer","Recurring hotspots");
   await page.getByText("Dates in hottest fifth",{exact:true}).waitFor();
@@ -178,16 +171,12 @@ fs.mkdirSync(output, {recursive:true});
   assert.equal(screeningCsv.length,11);
   assert.ok(screeningCsv[0].includes("recurrence_fraction_points"));
   assert.deepEqual(errors,[]);
-  for(const width of [390,320]){
+  for(const width of (process.env.COOLBLOCKS_BROWSER_DESKTOP_ONLY === "1" ? [] : [390,320])){
     const mobile=await browser.newPage({viewport:{width,height:844},ignoreHTTPSErrors:allowLocalProxy});
-    await mobile.route("**/tile.openstreetmap.org/**", route=> width === 320 ? route.abort() : route.continue());
     await mobile.goto(appUrl);
     await openPilot(mobile);
     await mobile.getByRole("heading",{name:"Hottest measured tracts"}).waitFor();
-    await mobile.frameLocator(iframe).first().locator(".leaflet-overlay-pane path").first().waitFor();
-    if(width===390) {
-      await mobile.frameLocator(iframe).first().locator("img.leaflet-tile-loaded").first().waitFor();
-    }
+    await mobile.frameLocator(iframe).first().locator(".leaflet-cb-tracts-pane path").first().waitFor();
     await mobile.locator(iframe).first().scrollIntoViewIfNeeded();
     assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth),width);
     await mobile.screenshot({path:path.join(output,"mobile-"+width+".jpg"),quality:86});
@@ -201,6 +190,6 @@ fs.mkdirSync(output, {recursive:true});
     }
     await mobile.close();
   }
-  console.log("Browser passed: mapped selection, zoom and iframe continuity, compare, measured peers, recurrence, focus, missing date, evidence, diagnostics, CSV, 390/320 layout and tile fallback.");
+  console.log("Browser passed: mapped selection, zoom and iframe continuity, compare, measured peers, recurrence, focus, missing date, evidence, diagnostics, CSV, local basemap and selected viewport sizes.");
   await browser.close();
 })().catch(e=>{console.error(e);process.exit(1)});

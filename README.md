@@ -17,8 +17,8 @@ make app
 ```
 
 Open the local URL printed by Streamlit, normally `http://localhost:8501`. The app starts on
-bundled real data and requires no imagery download, retraining or API key. Installation and the
-map's browser assets use the network. The data and analysis files are local.
+bundled real data and a local Census basemap. It requires no imagery download, retraining or
+API key. Installation and the Leaflet browser libraries use the network.
 
 Without Make, create and activate a virtual environment, run `python -m pip install -e .`,
 then `python -m streamlit run app/streamlit_app.py`. On Windows the PowerShell activation
@@ -39,12 +39,14 @@ command is `.venv\Scripts\Activate.ps1`.
   adjust the weights. One heat budget is split between historical relative heat and
   recurrence. The remainder goes to low mapped canopy. Expand **Why this rank** for the
   measured inputs and points, then download the CSV.
-- **Open pilot and model details.** **Data & methods** explains coverage, offers a historical
-  summary CSV, and reports the model evaluation. Choose **Open 2023 pilot data and model diagnostics**
-  for the earlier date maps, observed-peer comparisons, and spatially held-out prediction layers.
+- **Open pilot and model details.** Go to **Data & methods** at the bottom of the information
+  panel for coverage, the historical summary CSV, and model evaluation. Choose **Open 2023 pilot
+  data and model diagnostics** for the earlier date maps, observed peers and prediction layers.
 
 Read the [field-investigation demo](docs/mvp/DEMO.md) for a three-tract example, and
 [Scientific and product limitations](docs/limitations.md) for the proper interpretation.
+Choose **Light**, **Dark**, or **System** from the upper-right menu.
+[Basemap, visual design and desktop captures](docs/cartography/DESIGN.md)
 
 ## Reproduce the historical archive and analysis
 
@@ -110,11 +112,9 @@ without imagery downloads. Small artificial fixtures test software behavior only
 
 ## Verification
 
-Final clean-install and browser evidence is recorded in [PROGRESS.md](PROGRESS.md).
-See the [historical workspace](docs/mvp/history-workspace.jpg),
-[tract comparison](docs/mvp/history-compare.jpg), [shortlist](docs/mvp/history-shortlist.jpg),
-and [phone map](docs/mvp/history-mobile.jpg).
-The walkthrough was an implementation review without stakeholder sessions.
+Clean-install and browser evidence is recorded in [PROGRESS.md](PROGRESS.md). The
+[cartographic review](docs/cartography/DESIGN.md) shows the historical workspace, comparison,
+and shortlist in both desktop themes. The walkthrough was an internal design review.
 
 ## How the canonical pilot pipeline works
 
