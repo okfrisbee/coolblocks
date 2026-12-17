@@ -124,12 +124,12 @@ def noaa_value(field, value_index, quality_index, sentinel):
     return value.where(code.str[quality_index].isin(["1", "5"]) & value.abs().ne(sentinel)) / 10
 
 
-def overpass_weather(scenes, raw):
+def overpass_weather(scenes, raw, years=WEATHER_YEARS):
     """Match the last QC-passed station temperature at or before each overpass."""
     airport = pd.concat([
         pd.read_csv(raw / f"weather{year}.csv", dtype={"STATION": str},
                     usecols=["STATION", "DATE", "TMP", "DEW", "WND"])
-        for year in WEATHER_YEARS
+        for year in years
     ], ignore_index=True)
     if set(airport.STATION) != {STATION}:
         raise ValueError("Unexpected airport station in source CSV")
@@ -138,7 +138,13 @@ def overpass_weather(scenes, raw):
         airport_air_c=noaa_value(airport.TMP, 0, 1, 9999),
         airport_dew_c=noaa_value(airport.DEW, 0, 1, 9999),
         airport_wind_ms=noaa_value(airport.WND, 3, 4, 9999),
-    ).dropna(subset=["airport_air_c"])
+    )
+    return match_overpass_weather(scenes, readings)
+
+
+def match_overpass_weather(scenes, readings):
+    """Join the most recent station report from the 75 minutes before an acquisition."""
+    readings = readings.dropna(subset=["airport_air_c"]).copy()
     # The archive can repeat a report time. Prefer a report with additional valid fields.
     readings["available_fields"] = readings[["airport_dew_c", "airport_wind_ms"]].notna().sum(axis=1)
     readings = readings.sort_values(["weather_utc", "available_fields"], kind="stable")

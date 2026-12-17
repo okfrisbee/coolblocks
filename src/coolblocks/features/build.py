@@ -54,6 +54,48 @@ def clip_tracts(tracts, city, county_fips):
     return tracts
 
 
+def scene_features(raw, scene, tracts, quality):
+    """Apply shared pixel and tract coverage rules to one cached overpass."""
+    rows, coverage = [], []
+    bands = {}
+    reference = None
+    for band in BANDS:
+        path = raw / scene["id"] / f"{band}.tif"
+        expected = next(a["sha256"] for a in scene["assets"] if a["band"] == band)
+        if sha256(path) != expected:
+            raise ValueError(f"Cached raster checksum mismatch: {path}")
+        with rasterio.open(path) as src:
+            grid = (src.crs, src.transform, src.shape)
+            if reference is not None and grid != reference:
+                raise ValueError("Landsat bands must have identical grids")
+            reference = grid
+            bands[band] = src.read(1)
+    crs, transform, shape = reference
+    values, valid = pixel_features(bands)
+    for unit in tracts.to_crs(crs).itertuples():
+        inside = geometry_mask([unit.geometry], shape, transform, invert=True)
+        total = int(inside.sum())
+        keep = inside & valid
+        count = int(keep.sum())
+        fraction = count / total if total else 0.0
+        accepted = (
+            count >= quality["min_valid_pixels"]
+            and fraction >= quality["min_valid_fraction"]
+        )
+        metadata = {
+            "unit_id": unit.unit_id,
+            "scene_id": scene["id"],
+            "date": scene["datetime"][:10],
+            "valid_pixels": count,
+            "total_pixels": total,
+            "valid_fraction": fraction,
+        }
+        coverage.append({**metadata, "accepted": accepted})
+        if accepted:
+            rows.append({**metadata, **{k: float(v[keep].mean()) for k, v in values.items()}})
+    return rows, coverage
+
+
 def build_features(cfg):
     raw, out = Path(cfg["paths"]["raw"]), Path(cfg["paths"]["processed"])
     out.mkdir(parents=True, exist_ok=True)
@@ -72,42 +114,9 @@ def build_features(cfg):
     tracts = clip_tracts(tracts, city, cfg["study_area"]["county_fips"])
     rows, coverage = [], []
     for scene in manifest["scenes"]:
-        bands = {}
-        reference = None
-        for band in BANDS:
-            path = raw / scene["id"] / f"{band}.tif"
-            expected = next(a["sha256"] for a in scene["assets"] if a["band"] == band)
-            if sha256(path) != expected:
-                raise ValueError(f"Cached raster checksum mismatch: {path}")
-            with rasterio.open(path) as src:
-                grid = (src.crs, src.transform, src.shape)
-                if reference is not None and grid != reference:
-                    raise ValueError("Landsat bands must have identical grids")
-                reference = grid
-                bands[band] = src.read(1)
-        crs, transform, shape = reference
-        values, valid = pixel_features(bands)
-        for unit in tracts.to_crs(crs).itertuples():
-            inside = geometry_mask([unit.geometry], shape, transform, invert=True)
-            total = int(inside.sum())
-            keep = inside & valid
-            count = int(keep.sum())
-            fraction = count / total if total else 0.0
-            accepted = (
-                count >= cfg["features"]["min_valid_pixels"]
-                and fraction >= cfg["features"]["min_valid_fraction"]
-            )
-            metadata = {
-                "unit_id": unit.unit_id,
-                "scene_id": scene["id"],
-                "date": scene["datetime"][:10],
-                "valid_pixels": count,
-                "total_pixels": total,
-                "valid_fraction": fraction,
-            }
-            coverage.append({**metadata, "accepted": accepted})
-            if accepted:
-                rows.append({**metadata, **{k: float(v[keep].mean()) for k, v in values.items()}})
+        features, audit = scene_features(raw, scene, tracts, cfg["features"])
+        rows.extend(features)
+        coverage.extend(audit)
     if not rows:
         raise ValueError("No tract-scene observations pass coverage checks")
     frame = pd.DataFrame(rows).sort_values(["unit_id", "date"]).reset_index(drop=True)

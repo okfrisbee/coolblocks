@@ -37,6 +37,45 @@ def search_landsat(cfg):
     return sorted(items, key=lambda i: i.id)
 
 
+def cache_scene(item, raw, bounds):
+    """Cache one scene window per required band and return unsigned provenance."""
+    folder = raw / item.id
+    folder.mkdir(exist_ok=True)
+    # Keep unsigned source metadata; SAS access tokens expire and are not provenance.
+    (folder / "item.json").write_text(json.dumps(item.to_dict(transform_hrefs=False), indent=2))
+    assets = []
+    signed = None
+    for band in BANDS:
+        path = folder / f"{band}.tif"
+        if not path.exists():
+            if signed is None:
+                signed = planetary_computer.sign(item)
+            with rasterio.open(signed.assets[band].href) as src:
+                box = transform_bounds("EPSG:4326", src.crs, *bounds, densify_pts=21)
+                window = from_bounds(*box, src.transform).round_offsets().round_lengths()
+                array = src.read(1, window=window)
+                profile = src.profile.copy()
+                profile.update(
+                    height=array.shape[0],
+                    width=array.shape[1],
+                    transform=src.window_transform(window),
+                    compress="deflate",
+                )
+                temporary = path.with_suffix(".partial.tif")
+                with rasterio.open(temporary, "w", **profile) as dst:
+                    dst.write(array, 1)
+                temporary.replace(path)
+        assets.append(
+            {
+                "band": band,
+                "source_url": item.assets[band].href,
+                "file": str(path),
+                "sha256": sha256(path),
+            }
+        )
+    return {"id": item.id, "datetime": item.datetime.isoformat(), "assets": assets}
+
+
 def download(cfg):
     raw = Path(cfg["paths"]["raw"])
     raw.mkdir(parents=True, exist_ok=True)
@@ -62,39 +101,7 @@ def download(cfg):
     scenes = []
     for item in search_landsat(cfg):
         print(f"Caching {item.id}", flush=True)
-        folder = raw / item.id
-        folder.mkdir(exist_ok=True)
-        # Keep unsigned source metadata; SAS access tokens expire and are not provenance.
-        (folder / "item.json").write_text(json.dumps(item.to_dict(), indent=2))
-        assets = []
-        signed = planetary_computer.sign(item)
-        for band in BANDS:
-            path = folder / f"{band}.tif"
-            if not path.exists():
-                with rasterio.open(signed.assets[band].href) as src:
-                    box = transform_bounds("EPSG:4326", src.crs, *bounds, densify_pts=21)
-                    window = from_bounds(*box, src.transform).round_offsets().round_lengths()
-                    array = src.read(1, window=window)
-                    profile = src.profile.copy()
-                    profile.update(
-                        height=array.shape[0],
-                        width=array.shape[1],
-                        transform=src.window_transform(window),
-                        compress="deflate",
-                    )
-                    temporary = path.with_suffix(".partial.tif")
-                    with rasterio.open(temporary, "w", **profile) as dst:
-                        dst.write(array, 1)
-                    temporary.replace(path)
-            assets.append(
-                {
-                    "band": band,
-                    "source_url": item.assets[band].href,
-                    "file": str(path),
-                    "sha256": sha256(path),
-                }
-            )
-        scenes.append({"id": item.id, "datetime": item.datetime.isoformat(), "assets": assets})
+        scenes.append(cache_scene(item, raw, bounds))
     manifest = {
         "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
         "stac_url": STAC_URL,

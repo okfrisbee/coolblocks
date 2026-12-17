@@ -1,6 +1,6 @@
 .RECIPEPREFIX = >
 PYTHON ?= .venv/bin/python
-.PHONY: setup setup-conda data features train eval environment app test lint
+.PHONY: setup setup-conda data features train eval environment history app test lint
 
 setup:
 > python3 -m venv .venv
@@ -25,6 +25,9 @@ environment:
 > $(PYTHON) -m coolblocks.data.download --config configs/environment-scenes.yaml
 > $(PYTHON) -m coolblocks.features.build --config configs/environment-scenes.yaml
 > $(PYTHON) -m coolblocks.data.environment_archive
+
+history:
+> $(PYTHON) -m coolblocks.data.historical
 
 app:
 > $(PYTHON) -m streamlit run app/streamlit_app.py
