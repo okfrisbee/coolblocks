@@ -59,6 +59,7 @@ ARCHIVE = {
     "history": ROOT / "data/environment/additional_observations.csv",
     "ml_scores": ROOT / "results/environment-ml/scores.csv",
     "observations": ROOT / "data/historical/observations.csv",
+    "historical_ml": ROOT / "results/historical-ml/scores.csv",
 }
 NO_DATA = "#a5afaa"
 PREDICTION = "oof_predicted_lst_celsius"
@@ -921,7 +922,7 @@ def show_history_comparison(mapped, pair, names, context, period):
     st.caption("Cover and vulnerability provide context. Differences between tracts cannot establish cooling effects.")
 
 
-def show_history_methods(context, summary, period):
+def show_history_methods(context, summary, period, scores):
     st.subheader("Data & methods")
     st.write(f"{period} · {context.date.nunique()} sampled overpasses across Long Beach.")
     st.write("Each date is compared with the equal-tract mean of measured Census tracts. "
@@ -934,6 +935,20 @@ def show_history_methods(context, summary, period):
                        "coolblocks_historical_tracts.csv", "text/csv")
     st.markdown("[Historical archive and quality checks](https://github.com/okfrisbee/coolblocks/"
                 "blob/analysis/environmental-audit/docs/mvp/HISTORICAL-DATA.md)")
+    if scores is not None:
+        with st.expander("Historical model evaluation"):
+            model = scores.loc[scores.protocol.eq("joint") & scores.model.eq("physical_weather_linear")].iloc[0]
+            history = scores.loc[scores.protocol.str.startswith("forward_")
+                                 & scores.model.eq("past_hot_frequency_rule")].iloc[0]
+            st.write(f"The strongest joint test estimated surface temperature with "
+                     f"**{model.mae:.2f} °C average absolute error** in held-out areas and years.")
+            st.write(f"Past observed hot frequency identified **{history.hot_tracts_captured:.0f} of "
+                     f"{history.shortlist_capacity:.0f} hot slots** in the 2026 forward test. "
+                     "The map and shortlist use historical observations.")
+            st.caption("Estimation accuracy on measured surfaces does not establish reliability "
+                       "for unobserved areas or predict cooling from a project.")
+            st.markdown("[Review the model results](https://github.com/okfrisbee/coolblocks/"
+                        "blob/analysis/environmental-audit/docs/mvp/HISTORICAL-MODELS.md)")
     st.button("Open 2023 pilot data and model diagnostics", on_click=open_pilot_methods)
 
 
@@ -1106,7 +1121,7 @@ with panel_column:
                     '?.focus());</script>', unsafe_allow_javascript=True)
         if st.session_state.show_methods:
             if historical_mode:
-                show_history_methods(history, summary, period)
+                show_history_methods(history, summary, period, archive.get("historical_ml"))
             else:
                 show_methods(metadata, rows, dates, day, archive)
         else:

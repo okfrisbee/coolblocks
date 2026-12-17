@@ -1,0 +1,21 @@
+model,cohort,n,mae,bias_c
+airport_training_offset,coverage at least 75%,5253,2.6829976,-0.21750334
+airport_training_offset,coverage below 75%,241,5.0178953,4.8477244
+coast_weather_linear,coverage at least 75%,5253,2.2972536,-0.26280792
+coast_weather_linear,coverage below 75%,241,4.2782971,4.247284
+combined_forest,coverage at least 75%,5253,2.3581682,-0.17647597
+combined_forest,coverage below 75%,241,5.1856694,5.0572606
+combined_linear,coverage at least 75%,5253,2.1284706,0.10570342
+combined_linear,coverage below 75%,241,5.1088508,5.003967
+land_cover_weather_linear,coverage at least 75%,5253,2.3770344,-0.30328139
+land_cover_weather_linear,coverage below 75%,241,5.6295994,5.5132696
+physical_linear,coverage at least 75%,5253,2.6404268,0.006454134
+physical_linear,coverage below 75%,241,4.9994742,4.9052569
+physical_weather_forest,coverage at least 75%,5253,2.8507354,-0.60282817
+physical_weather_forest,coverage below 75%,241,5.2923417,4.7704996
+physical_weather_linear,coverage at least 75%,5253,2.0884082,0.0089015554
+physical_weather_linear,coverage below 75%,241,4.9062724,4.8809269
+spectral_linear,coverage at least 75%,5253,2.7062621,-0.26839733
+spectral_linear,coverage below 75%,241,6.2066546,5.7721089
+training_mean,coverage at least 75%,5253,2.8842437,-0.25663285
+training_mean,coverage below 75%,241,5.0949657,4.8661445
