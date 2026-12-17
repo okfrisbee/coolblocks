@@ -124,7 +124,6 @@ def build_map(units):
     chart = folium.Map(
         location=[(south + north) / 2, (west + east) / 2],
         zoom_start=12,
-        min_zoom=10,
         zoom_snap=0.25,
         zoom_delta=0.5,
         max_bounds=True,
@@ -135,23 +134,39 @@ def build_map(units):
         max_bounds_viscosity=1.0,
         tiles=None,
     )
-    chart.fit_bounds(bounds, padding=(14, 14), max_zoom=12)
     add_basemap(chart, (ROOT / "app/map.css").read_text())
     reset = MacroElement()
     reset.bounds = [[float(coord) for coord in corner] for corner in bounds]
     reset._template = Template("""
     {% macro script(this, kwargs) %}
+    const cityMap = {{ this._parent.get_name() }};
+    const cityBounds = L.latLngBounds({{ this.bounds | tojson }});
+    const cityPadding = L.point(14, 14);
+    const fitCityView = () => cityMap.fitBounds(cityBounds, {
+      padding: cityPadding, maxZoom: 12, animate: false
+    });
+    const setCityZoomLimit = () => {
+      // getBoundsZoom uses the current zoom limits. Clear the old floor to measure a resized map.
+      cityMap.setMinZoom(0);
+      cityMap.setMinZoom(Math.min(12, cityMap.getBoundsZoom(cityBounds, false, cityPadding.multiplyBy(2))));
+    };
+    setCityZoomLimit();
+    fitCityView();
+    cityMap.on("resize", () => {
+      const wasAtCityZoom = cityMap.getZoom() === cityMap.getMinZoom();
+      setCityZoomLimit();
+      if (wasAtCityZoom) fitCityView();
+    });
     const fitCity = L.control({position: "topright"});
-    fitCity.onAdd = function(map) {
+    fitCity.onAdd = function() {
       const button = L.DomUtil.create("button", "cb-fit");
       button.type = "button";
       button.textContent = "Fit to city";
       L.DomEvent.disableClickPropagation(button);
-      L.DomEvent.on(button, "click", () =>
-        map.fitBounds({{ this.bounds | tojson }}, {padding: [14, 14], maxZoom: 12}));
+      L.DomEvent.on(button, "click", fitCityView);
       return button;
     };
-    fitCity.addTo({{ this._parent.get_name() }});
+    fitCity.addTo(cityMap);
     {% endmacro %}
     """)
     reset.add_to(chart)

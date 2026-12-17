@@ -35,8 +35,9 @@ events to pass through to the tract layer.
 
 The initial full-detail map was reviewed against intermediate and nearly opaque masks. We
 compared 0%, 28%, 47%, and 94% in light and 47% and 94% in dark. The near-opaque mask hid the
-coast and useful road connections. The final 43% treatment softens the region in both themes
-and preserves orientation. Light and dark map palettes use the same bins. The relative-heat
+coast and useful road connections. The current 57% mask and subtle blur on regional roads,
+water and labels keep the surroundings visible. The city boundary and tract layer stay sharp.
+Light and dark map palettes use the same bins. The relative-heat
 scale separates cool blues, a neutral band, and warm tones. Dashed gray features indicate
 missing data. [Nearly hidden light variant](mask-heavy-light.jpg) · [Nearly hidden dark variant](mask-heavy-dark.jpg)
 

@@ -68,6 +68,13 @@ fs.mkdirSync(output, { recursive: true });
   await frame.locator(".cb-road").waitFor();
   assert.equal(await mapAppearance(), appearance);
   assert.equal(await frame.locator("img.leaflet-tile").count(), 0);
+  for (const pane of [".leaflet-cb-water-pane", ".leaflet-cb-roads-pane"]) {
+    assert.match(await frame.locator(pane).evaluate(el => getComputedStyle(el).filter), /^blur/);
+  }
+  assert.equal(await frame.locator(".leaflet-cb-tracts-pane").evaluate(
+    el => getComputedStyle(el).filter
+  ), "none");
+  assert.equal(await frame.locator(".cb-place-title").evaluate(el => getComputedStyle(el).filter), "none");
   assert.equal(await frame.locator(".leaflet-cb-mask-pane").evaluate(
     pane => getComputedStyle(pane).pointerEvents
   ), "none");
@@ -90,6 +97,14 @@ fs.mkdirSync(output, { recursive: true });
   };
   assert.ok(await page.locator(".cb-legend").evaluate(contrast) >= 4.5);
   assert.ok(await frame.locator(".leaflet-control-attribution").evaluate(contrast) >= 4.5);
+  const cityZoom = await map.evaluate(() => window.map.getMinZoom());
+  assert.equal((await mapState())[0], cityZoom);
+  assert.equal(await frame.getByRole("button", { name: "Zoom out" }).getAttribute("aria-disabled"), "true");
+  await map.hover();
+  await page.mouse.wheel(0, 600);
+  await page.waitForTimeout(300);
+  assert.equal((await mapState())[0], cityZoom);
+  await page.mouse.move(10, 10);
   await screenshot("history-workspace");
   await map.evaluate(() => { window.historyMap = "retained"; window.map.zoomIn(.25); });
   await page.waitForTimeout(500);
@@ -207,6 +222,14 @@ fs.mkdirSync(output, { recursive: true });
     Math.abs(document.querySelector(selector)?.contentWindow?.map?.getCenter().lat - latitude) > .001,
   { selector, latitude: preDrag[1] });
   assert.equal((await mapState())[3], "retained");
+  await page.setViewportSize({ width: 1366, height: 700 });
+  await page.waitForFunction(({ selector, cityZoom }) =>
+    document.querySelector(selector)?.contentWindow?.map?.getMinZoom() < cityZoom,
+  { selector, cityZoom });
+  const compactCityZoom = await map.evaluate(() => window.map.getMinZoom());
+  await frame.getByRole("button", { name: "Fit to city", exact: true }).click();
+  assert.equal((await mapState())[0], compactCityZoom);
+  assert.equal(await frame.getByRole("button", { name: "Zoom out" }).getAttribute("aria-disabled"), "true");
   assert.deepEqual(jsErrors, []);
   await page.close();
 
